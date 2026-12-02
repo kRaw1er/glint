@@ -21,13 +21,13 @@ pub use dialogs::{delete_download_confirm, delete_playlist_confirm, download_con
 pub use panels::{look_changed, lyric_rows, reset_look, set_stage_value, stage_value};
 pub use track::{overlay, track_link};
 
-pub(super) const W: f32 = 228.0;
-const RADIUS: f32 = 12.0;
-pub(super) const PAD: f32 = 4.0;
+pub(super) const W: f32 = 262.0;
+const RADIUS: f32 = 18.0;
+pub(super) const PAD: f32 = 7.0;
 pub(super) const EDGE: f32 = 12.0;
-const GAP: f32 = 6.0;
-const DIVIDER: f32 = 7.0;
-pub(super) const HEAD: f32 = 40.0;
+const GAP: f32 = 8.0;
+const DIVIDER: f32 = 11.0;
+pub(super) const HEAD: f32 = 44.0;
 
 pub(super) enum Entry {
     Row(El),
@@ -52,7 +52,7 @@ pub(super) fn height(entries: &[Entry]) -> f32 {
 }
 
 fn divider() -> El {
-    el().w_full().h(1.0).my((DIVIDER - 1.0) * 0.5).fill(th::hairline())
+    row().w_full().h(DIVIDER).px(10.0).items_center().child(el().w_full().h(1.0).fill(th::veil(0.075)))
 }
 
 pub(super) struct Flow {
@@ -127,7 +127,17 @@ pub(super) fn flow_menu(name: &'static str, t: f32, open: bool, flow: &Flow, ent
     };
     // Keep `kit::frost` outside `clip_rounded` so `Glass::Menu` paints live backdrop blur from the
     // very first frame of opening instead of being skipped inside an offscreen clip layer.
-    let card = el().key(format!("{name}-card")).absolute(x, y).w(w).h(h).radius(radius).children(kit::frost(radius, skin)).transition(Transition::none()).child(body);
+    let shadow_col = th::rgba(0x000000, if th::light() { 0.14 } else { 0.46 } * skin);
+    let card = el()
+        .key(format!("{name}-card"))
+        .absolute(x, y)
+        .w(w)
+        .h(h)
+        .radius(radius)
+        .shadow(14.0, 36.0, shadow_col)
+        .children(kit::frost(radius, skin))
+        .transition(Transition::none())
+        .child(body);
     let card = if open { card.modal(true, move |s: &mut State| close(s)) } else { card };
 
     let mut layer = el().key(format!("{name}-layer")).absolute(0.0, 0.0).w_full().h_full().transition(Transition::none()).instant_changes();
@@ -144,17 +154,17 @@ pub(super) fn flow_menu(name: &'static str, t: f32, open: bool, flow: &Flow, ent
 pub fn popover(s: &State, cx: &Cx<State>, w: f32, h: f32) -> El {
     let Some(p) = &s.popover else { return el() };
     let (list, width) = match p {
-        Popover::Actions { .. } => (popovers::action_entries(s), 228.0),
-        Popover::Card { item, .. } => (popovers::card_entries(s, item), 228.0),
+        Popover::Actions { .. } => (popovers::action_entries(s), 252.0),
+        Popover::Card { item, .. } => (popovers::card_entries(s, item), 248.0),
         Popover::Waves { choices, .. } => (popovers::wave_entries(s, choices), 276.0),
-        Popover::Quality { .. } => (popovers::quality_entries(s), 248.0),
+        Popover::Quality { .. } => (popovers::quality_entries(s), 236.0),
         Popover::Stage { .. } => {
             let pw = panels::stage_w(s, w, h);
             (panels::stage_entries(s, pw, h), pw)
         }
-        Popover::Pinned { item, .. } => (popovers::pinned_entries(s, item), 192.0),
+        Popover::Pinned { item, .. } => (popovers::pinned_entries(s, item), 236.0),
         Popover::Downloads { .. } => (popovers::download_entries(s), 288.0),
-        Popover::Liked { .. } => (popovers::liked_entries(s), 240.0),
+        Popover::Liked { .. } => (popovers::liked_entries(s), 256.0),
         Popover::EqPreset { .. } => (popovers::eq_entries(s), 184.0),
         Popover::TrackSort { .. } => (popovers::track_sort_entries(s), 196.0),
         Popover::LibSort { .. } => (popovers::lib_sort_entries(s), 196.0),
@@ -169,13 +179,12 @@ pub fn popover(s: &State, cx: &Cx<State>, w: f32, h: f32) -> El {
     flow_menu("popover", s.pop.t, s.popover_open, &flow, list, State::close_popover)
 }
 
-const VOL_W: f32 = 64.0;
-const VOL_H: f32 = 184.0;
-const VOL_NOTCHES: usize = 15;
-const VOL_TOP: f32 = 34.0;
-const VOL_BOTTOM: f32 = 12.0;
+const VOL_W: f32 = 44.0;
+const VOL_H: f32 = 154.0;
+const VOL_TOP: f32 = 32.0;
+const VOL_BOTTOM: f32 = 14.0;
 
-/// Renders the vertical notched volume card expanding upwards from the active volume button
+/// Renders the minimalist vertical volume capsule expanding upwards from the active speaker button
 /// (Home's inline playback bar or the collapsed player dock).
 pub fn volume(s: &State, cx: &Cx<State>, w: f32, h: f32) -> El {
     let t = s.vol.t;
@@ -198,13 +207,17 @@ pub fn volume(s: &State, cx: &Cx<State>, w: f32, h: f32) -> El {
     let lerp = |a: f32, b: f32| a + (b - a) * e;
     let (x, y) = (lerp(from[0], to[0]), lerp(from[1], to[1]));
     let (cw, ch) = (lerp(from[2], to[2]).max(0.0), lerp(from[3], to[3]).max(0.0));
-    let radius = lerp(from_radius, 20.0).min(cw.min(ch) * 0.5);
+    let radius = lerp(from_radius, VOL_W * 0.5).min(cw.min(ch) * 0.5);
     let skin = (t * 6.0).clamp(0.0, 1.0);
 
     let v = s.player.volume.clamp(0.0, 1.0);
     let field_h = VOL_H - VOL_TOP - VOL_BOTTOM;
-    let pitch = field_h / VOL_NOTCHES as f32;
-    let mut field = el()
+    let track_w = 5.0;
+    let track_x = (VOL_W - track_w) * 0.5;
+    let fill_h = if v > 0.005 { (field_h * v).max(track_w) } else { 0.0 };
+    let fill_y = field_h - fill_h;
+    let fade_a = ((t - 0.12) / 0.32).clamp(0.0, 1.0);
+    let field = el()
         .key("vol-field")
         .role("slider")
         .label(S::Volume.get(s.lang))
@@ -215,26 +228,33 @@ pub fn volume(s: &State, cx: &Cx<State>, w: f32, h: f32) -> El {
         .transition(Transition::none())
         .on_drag(|s: &mut State, d: &mut rune::Drag, _tx: &mut rune::Tx| {
             let f = if d.h > 0.0 { 1.0 - d.y / d.h } else { 0.0 };
-            let f = ((f - 0.015) / 0.97).clamp(0.0, 1.0);
-            s.set_volume(f);
-        });
-    for i in 0..VOL_NOTCHES {
-        let lit = (v * VOL_NOTCHES as f32 - i as f32).clamp(0.0, 1.0);
-        let a = ((t - 0.06 - 0.022 * i as f32) / 0.30).clamp(0.0, 1.0);
-        let a = a * a * (3.0 - 2.0 * a);
-        let width = 14.0 + 20.0 * i as f32 / (VOL_NOTCHES - 1) as f32;
-        let nx = (VOL_W - width * (0.5 + 0.5 * a)) * 0.5;
-        let ny = field_h - (i as f32 + 0.5) * pitch - 2.0 + (1.0 - a) * 10.0;
-        field = field.child(el().absolute(nx, ny).w(width * (0.5 + 0.5 * a)).h(4.0).radius(2.0).fill(th::veil((0.16 + 0.84 * lit) * a)).transition(Transition::none()));
-    }
+            s.set_volume(f.clamp(0.0, 1.0));
+        })
+        .child(
+            el().absolute(track_x, 0.0)
+                .w(track_w)
+                .h(field_h)
+                .radius(track_w * 0.5)
+                .fill(th::veil(0.14 * fade_a))
+                .transition(Transition::none()),
+        )
+        .child(
+            el().key("vol-fill")
+                .absolute(track_x, fill_y)
+                .w(track_w)
+                .h(fill_h)
+                .radius(track_w * 0.5)
+                .fill(th::text().alpha(0.92 * fade_a))
+                .transition(Transition::none()),
+        );
     let pct = (v * 100.0).round() as i32;
     let number = row()
-        .absolute(to[0] - x, to[1] - y + 12.0)
+        .absolute(to[0] - x, to[1] - y + 10.0)
         .w(VOL_W)
-        .h(18.0)
+        .h(16.0)
         .center()
         .transition(Transition::none())
-        .child(label(format!("{pct}"), th::MONO, th::text2()).opacity(((t - 0.15) / 0.3).clamp(0.0, 1.0)));
+        .child(label(format!("{pct}"), th::MONO, th::text2()).opacity(fade_a));
     let mut inner = el().key("vol-inner").absolute(0.0, 0.0).w(cw).h(ch).transition(Transition::none()).child(number).child(field);
     if t < 0.995 {
         inner = inner.clip_rounded(radius);
@@ -247,6 +267,7 @@ pub fn volume(s: &State, cx: &Cx<State>, w: f32, h: f32) -> El {
         .radius(radius)
         .children(kit::frost(radius, skin))
         .transition(Transition::none())
+        .on_any_press(|s: &mut State, btn, p, _| s.absorb_ripple(btn, p))
         .on_press(|_s: &mut State| {})
         .on_wheel(super::dock::volume_wheel)
         .on_hover_change(|s: &mut State, over: bool, _tx: &mut rune::Tx| {

@@ -148,6 +148,10 @@ impl State {
         self.liked.contains(id)
     }
 
+    pub fn is_disliked(&self, id: &str) -> bool {
+        self.disliked.contains(id)
+    }
+
     pub fn toggle_like(&mut self, track: &Track) {
         let like = !self.liked.contains(&track.id);
         self.set_like(track, like);
@@ -156,6 +160,7 @@ impl State {
     pub fn set_like(&mut self, track: &Track, like: bool) {
         if like {
             self.liked.insert(track.id.clone());
+            self.disliked.remove(&track.id);
             if let Load::Ready(v) = &mut self.library.tracks
                 && !v.iter().any(|t| t.id == track.id)
             {
@@ -194,11 +199,21 @@ impl State {
         );
     }
 
+    /// Toggles dislike for a track: removes an existing dislike or reports a new dislike.
+    pub fn toggle_dislike(&mut self, track: &Track) {
+        if self.disliked.contains(&track.id) {
+            self.undislike_track(track);
+        } else {
+            self.dislike(track);
+        }
+    }
+
     /// Reports a dislike to Yandex, drops any existing like, and skips if this track is playing.
     pub fn dislike(&mut self, track: &Track) {
         if self.liked.contains(&track.id) {
             self.set_like(track, false);
         }
+        self.disliked.insert(track.id.clone());
         self.library.disliked_tracks = Load::Idle;
         let (b, uid, t) = (self.backend.clone(), self.account.as_ref().map_or(0, |a| a.uid), track.clone());
         self.job(async move { b.set_dislike(uid, &t).await }, |s, _, res| {

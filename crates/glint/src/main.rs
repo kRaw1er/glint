@@ -182,6 +182,13 @@ fn main() {
     let app = if cpu_mode { app } else { app.compositor(fx::Gfx::new()) };
     let app = app
         .srgb_blend(true)
+        .wheel_line(app::WHEEL_STEP)
+        // A real presentation timestamp tells us when a covered window stops reaching the screen.
+        .on_frame_presented(|p: &rune::FramePresented| {
+            if let Some(at) = p.presented_at() {
+                fx::note_present(at);
+            }
+        })
         // Closing the window only hides it; whether that ends the app is decided in `on_close`.
         .keep_running()
         // A hidden window holds no GPU memory: the tray and the mini player don't pay for it.
@@ -354,7 +361,7 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         // or keyboard input, nudge the host once per second until frames resume.
         if visible
             && !s.headless
-            && s.now - fx::last_draw_clock() > 1.0
+            && fx::present_stale(1.0)
             && s.now - s.restore_kick_at > 1.0
             && let Some(app) = &s.app
         {
@@ -402,38 +409,6 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     }
     let _ = dt;
     s.ui_animating = visible && (splash_moving || menu_moving || s.scroll_restore.is_some());
-
-    // Blink the focused text input's caret on a standard 530 ms cadence; resets solid on every edit
-    // or caret movement, and schedules zero wakes when no text input is focused.
-    const CARET_HALF_S: f64 = 0.53;
-    if visible && !s.headless {
-        if let Some(sig) = s.focused_edit_sig() {
-            if sig != s.caret_sig {
-                s.caret_sig = sig;
-                s.caret_since = s.now;
-                if !s.caret_visible {
-                    s.caret_visible = true;
-                    changed = true;
-                }
-                tx.wake_after(Duration::from_secs_f64(CARET_HALF_S));
-            } else {
-                let elapsed = (s.now - s.caret_since).max(0.0);
-                let phase = ((elapsed / CARET_HALF_S).floor() as u64).is_multiple_of(2);
-                if phase != s.caret_visible {
-                    s.caret_visible = phase;
-                    changed = true;
-                }
-                let rem = CARET_HALF_S - (elapsed % CARET_HALF_S);
-                tx.wake_after(Duration::from_secs_f64(rem.max(0.02)));
-            }
-        } else if s.caret_sig != 0 || !s.caret_visible {
-            s.caret_sig = 0;
-            if !s.caret_visible {
-                s.caret_visible = true;
-                changed = true;
-            }
-        }
-    }
 
     let fx_on = visible && fx::wants_tick();
     let bugs_on = visible && s.bugs_alive();
@@ -589,7 +564,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(act) = s.rebind {
         return s.record_key(act, ev, tx);
     }
-    let typing = matches!(tx.focused(), Some("search-input" | "token" | "lib-search" | "pl-search"));
+    let typing = tx.text_focused();
     if matches!(ev.key, Key::Escape) {
         // A menu opened from Settings closes before Settings does.
         if s.popover_open && s.settings_open {

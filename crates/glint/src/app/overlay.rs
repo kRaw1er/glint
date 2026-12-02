@@ -46,6 +46,7 @@ impl State {
             | self.sheet_pop.morph(self.sheet_open, dt, instant)
             | self.settings_pop.step(self.settings_open, dt, instant)
             | self.bar_pop.step(bar_target, dt, instant)
+            | self.page_pop.nav(dt, instant)
             | sheet_drag_moved;
         if !self.sheet_open && self.sheet_pop.t == 0.0 && self.sheet_pop.v == 0.0 && self.sheet.is_some() {
             self.sheet = None;
@@ -84,7 +85,9 @@ impl State {
             || self.sheet_pop.moving(self.sheet_open)
             || self.settings_pop.moving(self.settings_open)
             || self.bar_pop.moving(bar_target)
+            || self.page_pop.moving(true)
             || (!self.sheet_dragging && (self.sheet_drag.t != 0.0 || self.sheet_drag.v != 0.0))
+            || !self.ripples.is_empty()
             || (self.wave_arc - self.wave_arc_to).abs() > 0.0005
             || self.wave_arc_vel.abs() > 0.002
     }

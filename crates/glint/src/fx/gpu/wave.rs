@@ -4,6 +4,8 @@
 //! `wave-basis.bin`, copies the packed result to a resident 3D texture (5.94 MiB VRAM, 0 B CPU),
 //! and immediately drops all temporary staging/compute buffers.
 
+use rune::wgpu;
+
 const WAVE_BASIS: &[u8] = include_bytes!("../../../assets/wave-basis.bin");
 const WAVE_INIT_WGSL: &str = include_str!("../../shaders/wave_init.wgsl");
 

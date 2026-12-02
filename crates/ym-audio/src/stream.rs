@@ -165,6 +165,18 @@ impl StreamBuf {
         self.lock().is_complete()
     }
 
+    /// Fraction of the stream's known length currently written to disk (`0.0..=1.0`).
+    pub fn buffered_frac(&self) -> f32 {
+        let st = self.lock();
+        if st.is_complete() {
+            return 1.0;
+        }
+        match st.eof_at.or(st.len) {
+            Some(total) if total > 0 => (st.max_end() as f32 / total as f32).clamp(0.0, 1.0),
+            _ => 0.0,
+        }
+    }
+
     /// Blocks until the stream finishes downloading cleanly (or fails/cancels). Returns `true`
     /// only if the full file `[0, len)` is on disk without gaps.
     pub fn wait_complete(&self) -> bool {
@@ -197,6 +209,10 @@ impl StreamHandle {
 
     pub fn is_complete(&self) -> bool {
         self.buf.is_complete()
+    }
+
+    pub fn buffered_frac(&self) -> f32 {
+        self.buf.buffered_frac()
     }
 
     pub fn wait_complete(&self) -> bool {

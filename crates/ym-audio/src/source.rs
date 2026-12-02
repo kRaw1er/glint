@@ -173,6 +173,14 @@ impl AudioData {
         }
     }
 
+    /// Fraction of the track currently available on disk or in memory (`0.0..=1.0`).
+    pub fn buffered_frac(&self) -> f32 {
+        match &self.0 {
+            AudioBacking::Bytes(_) | AudioBacking::File(_) => 1.0,
+            AudioBacking::Stream(s) => s.buffered_frac(),
+        }
+    }
+
     /// Blocks until a progressive stream finishes downloading cleanly (returns `false` if cancelled
     /// or failed). Immediately returns `true` for in-memory or complete local files.
     pub fn wait_complete(&self) -> bool {

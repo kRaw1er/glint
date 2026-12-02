@@ -41,121 +41,6 @@ pub fn light() -> bool {
     LIGHT.load(Ordering::Relaxed)
 }
 
-/// Whether the system is set to light mode for apps: Windows' setting, or on Linux the desktop
-/// portal's `color-scheme` (dark when the desktop states no preference, and on anything else).
-pub fn system_light() -> bool {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-        let sub: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0".encode_utf16().collect();
-        let val: Vec<u16> = "AppsUseLightTheme\0".encode_utf16().collect();
-        let mut data: u32 = 0;
-        let mut size = size_of::<u32>() as u32;
-        // SAFETY: both names are NUL-terminated and `data` is a DWORD-sized out buffer.
-        let rc = unsafe { RegGetValueW(HKEY_CURRENT_USER, sub.as_ptr(), val.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut data as *mut u32).cast(), &mut size) };
-        rc == 0 && data != 0
-    }
-    #[cfg(target_os = "linux")]
-    {
-        portal::light()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        mac::light()
-    }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-    {
-        false
-    }
-}
-
-/// macOS's appearance: asked once at the first call, then on a thread of ours every couple of
-/// seconds (asking spawns a process, which the UI thread should not wait on each time).
-/// `AppleInterfaceStyle` is "Dark" in dark mode and absent in light.
-#[cfg(target_os = "macos")]
-mod mac {
-    use std::sync::Once;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
-
-    static LIGHT: AtomicBool = AtomicBool::new(false);
-    static START: Once = Once::new();
-
-    fn ask() -> bool {
-        std::process::Command::new("defaults")
-            .args(["read", "-g", "AppleInterfaceStyle"])
-            .output()
-            .map(|o| !String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("dark"))
-            .unwrap_or(false)
-    }
-
-    pub fn light() -> bool {
-        START.call_once(|| {
-            LIGHT.store(ask(), Ordering::Relaxed);
-            let _ = std::thread::Builder::new().name("glint-appearance".into()).spawn(|| {
-                loop {
-                    std::thread::sleep(Duration::from_secs(2));
-                    LIGHT.store(ask(), Ordering::Relaxed);
-                }
-            });
-        });
-        LIGHT.load(Ordering::Relaxed)
-    }
-}
-
-/// The desktop portal's colour scheme, read on a thread of ours every couple of seconds so the UI
-/// thread never waits on the session bus: it only reads the last answer.
-#[cfg(target_os = "linux")]
-mod portal {
-    use std::sync::Once;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
-
-    use zbus::{Connection, OwnedVariant, Proxy, Variant};
-
-    static LIGHT: AtomicBool = AtomicBool::new(false);
-    static START: Once = Once::new();
-
-    pub fn light() -> bool {
-        START.call_once(|| {
-            let _ = std::thread::Builder::new().name("glint-appearance".into()).spawn(watch);
-        });
-        LIGHT.load(Ordering::Relaxed)
-    }
-
-    fn watch() {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-        runtime.block_on(async {
-            let Ok(Ok(conn)) = tokio::time::timeout(Duration::from_secs(3), Connection::session()).await else { return };
-            loop {
-                if let Ok(Some(scheme)) = tokio::time::timeout(Duration::from_secs(2), read(&conn)).await {
-                    // 0: no preference, 1: prefers dark, 2: prefers light.
-                    LIGHT.store(scheme == 2, Ordering::Relaxed);
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        });
-    }
-
-    async fn read(conn: &Connection) -> Option<u32> {
-        let proxy = Proxy::new(conn, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings").await.ok()?;
-        let key = ("org.freedesktop.appearance", "color-scheme");
-        // `ReadOne` is the newer call; older portals have only `Read`, which wraps the answer once more.
-        let value: OwnedVariant = match proxy.call("ReadOne", &key).await {
-            Ok(v) => v,
-            Err(_) => proxy.call("Read", &key).await.ok()?,
-        };
-        match &*value {
-            Variant::U32(n) => Some(*n),
-            Variant::Variant(inner) => match &**inner {
-                Variant::U32(n) => Some(*n),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-}
-
 const DARK_CANVAS: u32 = 0x050505;
 const DARK_INK: u32 = 0xf2f2f1;
 const LIGHT_CANVAS: u32 = 0xf7f7f5;
@@ -198,9 +83,21 @@ pub fn veil(a: f32) -> Color {
 pub fn hairline() -> Color {
     veil(0.08)
 }
-/// The card of a menu: flat, a step off the page, with the hairline for its edge.
+/// The card of a menu: pure neutral obsidian in dark mode, clean neutral alabaster in light mode.
 pub fn pop() -> Color {
-    rgb(if light() { 0xffffff } else { 0x121212 })
+    rgb(if light() { 0xfafaf9 } else { 0x0c0c0d })
+}
+/// Lightweight neutral liquid-glass fill for inline buttons, fields, and badges.
+pub fn glass_fill() -> Color {
+    if light() { rgba(0xffffff, 0.78) } else { rgba(0x131315, 0.78) }
+}
+/// Crisp specular hairline border for inline liquid-glass buttons and pills.
+pub fn glass_border() -> Color {
+    if light() { rgba(0x1c1c1b, 0.12) } else { rgba(0xffffff, 0.155) }
+}
+/// Subtle hover illumination for inline liquid-glass controls.
+pub fn glass_hover() -> Color {
+    if light() { rgba(0x1c1c1b, 0.055) } else { rgba(0xffffff, 0.095) }
 }
 /// A solid that stands out from the page: the primary button's fill.
 pub fn solid() -> Color {
@@ -217,14 +114,35 @@ pub fn on_solid() -> Color {
 pub const ACCENTS: [(&str, u32); 6] = [("adaptive", 0x3d6bff), ("blue", 0x3d6bff), ("lime", 0xc4f02e), ("red", 0xff4a35), ("amber", 0xffb02e), ("mono", 0xeeeeec)];
 
 /// The accent as sRGB floats: `adaptive` is the cover's colour; the last entry is the text colour.
-/// On the light page the colours are taken down a little so a thin line of them still reads.
+/// Enforces legible text contrast on both light and dark surfaces (falling back to page ink for
+/// monochrome dark/grey covers so playing track titles never fade into washed-out grey).
 pub fn accent_srgb(index: usize, adaptive: [f32; 3]) -> [f32; 3] {
     let index = index.min(ACCENTS.len() - 1);
     if index == ACCENTS.len() - 1 {
         return ink();
     }
     let c = if index == 0 { adaptive } else { hex_to_f3(ACCENTS[index].1) };
-    if light() { [c[0] * 0.78, c[1] * 0.78, c[2] * 0.78] } else { c }
+    let hi = c[0].max(c[1]).max(c[2]);
+    let lo = c[0].min(c[1]).min(c[2]);
+    let chroma = hi - lo;
+    let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    if light() {
+        if chroma < 0.14 {
+            return ink();
+        }
+        let scale = if luma > 0.42 { 0.42 / luma } else { 0.86 };
+        [(c[0] * scale).clamp(0.0, 1.0), (c[1] * scale).clamp(0.0, 1.0), (c[2] * scale).clamp(0.0, 1.0)]
+    } else {
+        if chroma < 0.12 && luma < 0.78 {
+            return ink();
+        }
+        if luma < 0.48 {
+            let mix = ((0.54 - luma) / (1.0 - luma).max(0.01)).clamp(0.0, 0.72);
+            [c[0] + (1.0 - c[0]) * mix, c[1] + (1.0 - c[1]) * mix, c[2] + (1.0 - c[2]) * mix]
+        } else {
+            c
+        }
+    }
 }
 
 /// What a view needs to colour itself this frame.
@@ -250,11 +168,6 @@ const SERIF_W: f32 = 500.0;
 /// The display face at `size` points: its line `lh` points, tracking a little tighter as it grows.
 const fn display(size: f32, lh: f32) -> TextStyle {
     TextStyle::new(size, SERIF_W).family(DISPLAY).tracking(-size * 0.008).lh(lh)
-}
-
-/// A name set on a shape (mood cards): Cormorant italic, set a size up.
-pub fn name_on(size: f32) -> TextStyle {
-    TextStyle::new((size * 1.22).round(), SERIF_W).family(DISPLAY).italic().lh((size * 1.3).round())
 }
 
 // Sizes, tracking and line heights are in points.
@@ -333,18 +246,13 @@ pub const ASIDE: TextStyle = TextStyle::new(21.0, SERIF_W).family(DISPLAY).lh(26
 
 // ---- motion ------------------------------------------------------------------------------------
 
-/// How much of a frosted surface (a menu, a popover) is its own colour over the blurred page.
-pub const FROST: f32 = 0.36;
-
-/// Press feedback: a control gives a little, never more than this.
-pub const PRESS: f32 = 0.96;
-
 /// The spring for panels, docks and toasts that arrive and leave: a little slower than the default
 /// state change, so they settle instead of snapping into place.
 pub const SOFT: rune::SpringPair = rune_motion::tokens::pair::REFLOW;
 
-/// The cover flying between the bar and the player: matched to the player curtain's glide.
+/// The cover flying between the bar/Home and the open player: matched to `Pop::glide` open/close.
 pub const FLIGHT: rune::Spring = rune::Spring::new(0.36, 0.0);
+pub const FLIGHT_CLOSE: rune::Spring = rune::Spring::new(0.28, 0.0);
 
 /// The player's column sliding aside when the lyrics or the queue open, and back.
 pub const SLIDE: rune::Spring = rune::Spring::new(0.26, 0.0);

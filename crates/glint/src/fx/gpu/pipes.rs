@@ -1,6 +1,7 @@
 //! Shader sources and asynchronous background pipeline compiler.
 
 use rune::render::CLIP_WGSL;
+use rune::wgpu;
 
 use super::{Gpu, HDR, PYR_FMT};
 
@@ -22,6 +23,8 @@ pub enum Pipe {
     Ribbon,
     /// A butterfly (`fs_butterfly`).
     Butterfly,
+    /// Boundless soft click-glow ripple (`fs_ripple`).
+    Ripple,
     /// The first pyramid level (bilinear from backdrop), and every level after it (`textureLoad`).
     Down0,
     Down,
@@ -39,6 +42,7 @@ impl Pipe {
             Pipe::Mood => "fs_mood",
             Pipe::Ribbon => "fs_ribbon",
             Pipe::Butterfly => "fs_butterfly",
+            Pipe::Ripple => "fs_ripple",
             Pipe::Stage => "fs_stage",
             Pipe::Down0 => "fs_down0",
             Pipe::Down => "fs_down",
@@ -62,7 +66,7 @@ impl Pipe {
 /// The format of RUNE's layers, and the slots that can be drawn into one (all but the ones that
 /// read the frame behind them).
 const LAYER: wgpu::TextureFormat = HDR;
-const LAYER_PIPES: [Pipe; 8] = [Pipe::Field, Pipe::Morph, Pipe::Bars, Pipe::Wave, Pipe::Mood, Pipe::Ribbon, Pipe::Butterfly, Pipe::Stage];
+const LAYER_PIPES: [Pipe; 10] = [Pipe::Field, Pipe::Glass, Pipe::Morph, Pipe::Bars, Pipe::Wave, Pipe::Mood, Pipe::Ribbon, Pipe::Butterfly, Pipe::Stage, Pipe::Ripple];
 
 fn shader_source(pipe: Pipe) -> String {
     const COMMON: &str = include_str!("../../shaders/common.wgsl");
@@ -83,6 +87,7 @@ fn shader_source(pipe: Pipe) -> String {
         Pipe::Mood => include_str!("../../shaders/mood.wgsl"),
         Pipe::Ribbon => include_str!("../../shaders/ribbon.wgsl"),
         Pipe::Butterfly => include_str!("../../shaders/butterfly.wgsl"),
+        Pipe::Ripple => include_str!("../../shaders/ripple.wgsl"),
         Pipe::Stage => include_str!("../../shaders/stage.wgsl"),
         Pipe::Down0 | Pipe::Down => unreachable!(),
     };
@@ -148,7 +153,7 @@ impl Gpu {
             // Pre-build the offscreen-layer (`Rgba16Float`) variant alongside pipes that can appear
             // inside animated transitions (e.g. Queue's playing marker or Now Playing controls) so
             // opening overlays never stalls the render thread on first use.
-            if target != LAYER && matches!(p, Pipe::Morph | Pipe::Bars | Pipe::Ribbon | Pipe::Stage) {
+            if target != LAYER && matches!(p, Pipe::Morph | Pipe::Bars | Pipe::Ribbon | Pipe::Stage | Pipe::Ripple) {
                 push_one(LAYER, p);
             }
         }
@@ -249,7 +254,7 @@ impl Gpu {
     }
 
     pub fn ensure_glass(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        self.ensure_pipes(device, format, &[Pipe::Glass, Pipe::Veil]);
+        self.ensure_pipes(device, format, &[Pipe::Glass, Pipe::Veil, Pipe::Ripple]);
     }
 
     /// Whether every pipeline asked for so far is built.

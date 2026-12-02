@@ -6,9 +6,9 @@
 //! lyrics, queue and volume buttons; with nothing playing it offers My Wave. The Now Playing page
 //! carries its own player and covers both.
 
-use super::kit::Hover as _;
+use super::kit::{GlowPress as _, Hover as _};
 use crate::fx::Slot as _;
-use rune::{Align, Cursor, Drag, El, Icon, Phase, Transition, Tx, col, el, icon, row};
+use rune::{Align, Cursor, Drag, El, Icon, Phase, TextStyle, Transition, Tx, col, el, icon, row};
 
 use super::icons;
 use super::kit::{self, BAR_GAP, BAR_H, RAIL_W, TITLE_H, label};
@@ -60,7 +60,7 @@ pub fn rail(s: &State, w: f32, lead: f32, np_t: f32) -> El {
             .radius(10.0)
             .center()
             .cursor(Cursor::Pointer)
-            .press_scale(th::PRESS)
+            .glow_press(10.0)
             .hov_group()
             .on_press(move |s: &mut State| {
                 if target == Page::Library {
@@ -111,8 +111,8 @@ pub fn rail(s: &State, w: f32, lead: f32, np_t: f32) -> El {
         .radius(10.0)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
-        .hov(th::veil(0.05))
+        .glow_press(10.0)
+        .hov(th::glass_hover())
         .on_press(|s: &mut State| s.open_popover(Popover::Downloads { anchor: "rail-downloads".into() }))
         .child(icon(&icons::DOWNLOAD, 18.0).color(if s.downloads.is_empty() { th::text3() } else { th::text2() }));
     let settings_on = s.settings_open;
@@ -127,7 +127,7 @@ pub fn rail(s: &State, w: f32, lead: f32, np_t: f32) -> El {
         .radius(10.0)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
+        .glow_press(10.0)
         .hov_group()
         .on_press(|s: &mut State| s.open_settings())
         .child(nav_plate(settings_on))
@@ -207,7 +207,6 @@ fn pinned_strip(s: &State) -> El {
             .h(PINNED_BTN)
             .radius(radius)
             .cursor(Cursor::Pointer)
-            .press_scale(th::PRESS)
             .hov_group()
             .animated_changes()
             .motion(th::SLIDE)
@@ -221,7 +220,7 @@ fn pinned_strip(s: &State) -> El {
             } else {
                 kit::cover_sm(s, item.cover.as_deref(), PINNED_BTN, radius)
             });
-        cover = cover.child(el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::veil(0.0)).hov(th::veil(0.10)));
+        cover = cover.child(el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::veil(0.0)).hov(th::veil(0.10))).glow_press(radius);
         rail = rail.child(cover);
     }
     rail
@@ -255,9 +254,9 @@ fn chip(key: &'static str, name: &str) -> El {
         .center()
         .cursor(Cursor::Pointer)
         .no_window_drag()
-        .press_scale(th::PRESS)
         .transition(Transition::none())
         .child(kit::glass(Glass::Chip, CHIP * 0.5))
+        .glow_press(CHIP * 0.5)
 }
 
 /// Circular liquid-glass button in the title bar when a newer version is available or installing.
@@ -283,11 +282,10 @@ pub fn update_pill(s: &State) -> Option<El> {
     Some(chip("update-pill", &tip).checked(open).hov(th::veil(0.06)).child(glyph).on_press(|s: &mut State| s.open_popover(Popover::Update { anchor: "update-pill".into() })))
 }
 
-/// A way back or forward: a compact pill in the title bar, subtle when disabled.
-/// When `flat` is true (Home's full-bleed fluid stage), uses a lightweight frosted pill instead of
-/// `Glass::Chip` so Home never allocates a full-window backdrop copy just for two 30pt buttons.
+/// A way back or forward: a crisp circular obsidian liquid-glass button in the title bar.
 pub fn nav_chip(key: &'static str, ic: &'static Icon, name: &str, on: bool, flat: bool) -> El {
-    const SIZE: f32 = 30.0;
+    const SIZE: f32 = 34.0;
+    let r = SIZE * 0.5;
     let base = row()
         .key(key)
         .role("button")
@@ -295,23 +293,23 @@ pub fn nav_chip(key: &'static str, ic: &'static Icon, name: &str, on: bool, flat
         .help(name)
         .w(SIZE)
         .h(SIZE)
-        .radius(SIZE * 0.5)
+        .radius(r)
         .center()
         .no_window_drag()
         .transition(Transition::none());
     if on {
-        let b = base.cursor(Cursor::Pointer).press_scale(th::PRESS).hov(th::veil(0.08));
+        let b = base.cursor(Cursor::Pointer).hov(th::glass_hover());
         let b = if flat {
-            b.fill(th::veil(if th::light() { 0.075 } else { 0.085 })).border(1.0, th::veil(if th::light() { 0.10 } else { 0.12 }))
+            b.fill(th::glass_fill()).border(1.0, th::glass_border())
         } else {
-            b.child(kit::glass(Glass::Chip, SIZE * 0.5))
+            b.child(kit::glass(Glass::Chip, r))
         };
-        b.child(icon(ic, 15.0).color(th::text()))
+        b.child(icon(ic, 15.0).color(th::text())).glow_press(r)
     } else {
         base.disabled(true)
             .cursor(Cursor::Default)
-            .fill(th::veil(0.035))
-            .border(1.0, th::veil(0.04))
+            .fill(if th::light() { th::rgba(0xffffff, 0.45) } else { th::rgba(0x0c0d12, 0.48) })
+            .border(1.0, th::veil(0.08))
             .child(icon(ic, 15.0).color(th::text().alpha(0.24)))
     }
 }
@@ -343,7 +341,6 @@ fn profile(s: &State) -> El {
         .center()
         .cursor(Cursor::Pointer)
         .no_window_drag()
-        .press_scale(th::PRESS)
         .checked(s.menu_open)
         .hov_group()
         .on_press(|s: &mut State| {
@@ -352,6 +349,7 @@ fn profile(s: &State) -> El {
         })
         .child(account_picture(s, CHIP, &initial(&account_name(s))))
         .child(el().absolute(0.0, 0.0).w(CHIP).h(CHIP).radius(CHIP * 0.5).fill(th::rgba(0xffffff, 0.10)).gop(0.0, 1.0))
+        .glow_press(CHIP * 0.5)
         .child(el().absolute(-3.0, -3.0).w(CHIP + 6.0).h(CHIP + 6.0).radius(CHIP * 0.5 + 3.0).border(1.5, th::veil(if s.menu_open { 0.55 } else { 0.0 })))
 }
 
@@ -375,6 +373,15 @@ pub fn bar(s: &State, w: f32, np_open: bool, np_t: f32) -> El {
     // Slide down when opening Now Playing or leaving to Home; keep y=0 while closing Now Playing
     // so `matched("np-cover")` lands pixel-dead-center on `bar-cover` with zero micro-snap.
     let dy = (1.0 - bar_e) * (BAR_H + BAR_GAP + 8.0) + if np_open { 38.0 * np_out } else { 0.0 };
+    // Ultra-slim 2pt progress bar tucked flush into the curved top corners of the dock pill,
+    // hidden at rest and revealed smoothly when hovering the dock or scrubbing.
+    let seek_active = s.over_bar || s.scrubbing || s.seek_hover.is_some_and(|(k, _, _)| k == "seek");
+    let seek_vis = if seek_active { vis } else { 0.0 };
+    let dock_seek = s.current().map(|t| dock_top_seek(s, t, width, seek_vis, vis));
+    let (seek_track, seek_hit) = match dock_seek {
+        Some((tr, hit)) => (Some(tr), Some(hit)),
+        None => (None, None),
+    };
     row()
         .key("bar")
         .pin(Some(left), None, Some(w - left - width), Some(BAR_GAP))
@@ -387,10 +394,112 @@ pub fn bar(s: &State, w: f32, np_open: bool, np_t: f32) -> El {
         .instant_changes()
         // The bar is a surface of its own: a press or the pointer over it never reaches the page
         // underneath, and while the pointer is on it the page takes no hover (`kit::set_under`).
+        .on_any_press(|s: &mut State, btn, p, _| s.absorb_ripple(btn, p))
         .on_press(|_s: &mut State| {})
         .on_hover_change(|s: &mut State, on: bool, _tx: &mut Tx| s.over_bar = on)
-        .child(kit::glass_alpha(Glass::Dock, 18.0, vis))
+        .child(kit::glass_alpha(Glass::Dock, 22.0, vis))
+        .children(seek_track)
         .child(playing(s, width, vis))
+        .children(seek_hit)
+}
+
+/// Recessed 2pt progress line tucked flush into the top rounded corners of the dock pill
+/// (`clip_rounded(22.0)` clips both ends into the corner arcs) paired with an unclipped hit area
+/// and floating droplet timestamp tooltip.
+fn dock_top_seek(s: &State, _t: &ym_api::Track, width: f32, show_a: f32, bar_vis: f32) -> (El, El) {
+    // At y=0..2 on a r=22 corner arc, the pill edge begins at x ≈ 12.8px; spanning 10..width-10
+    // inside `clip_rounded(22.0)` tucks both ends smoothly into the curved border.
+    let inset = 10.0;
+    let w = (width - 2.0 * inset).max(60.0);
+    let a = show_a.clamp(0.0, 1.0);
+    let frac = if s.player.dur_ms > 0 { (s.player.pos_ms as f32 / s.player.dur_ms as f32).clamp(0.0, 1.0) } else { 0.0 };
+    let buf_frac = if s.player.loading { 0.0 } else { s.player.buffered_frac.clamp(0.0, 1.0).max(frac) };
+    let buf_w = (w * buf_frac).round();
+    let hover_w = s.seek_hover.and_then(|(k, _, lx)| (k == "seek").then_some(lx.clamp(0.0, w).round()));
+    let (live, thumb_live) = s.update_seek_live(true, w, frac);
+    let light = th::light();
+    let fill_col = th::text().alpha(a);
+    let (glow_blur, glow_col) = if light { (4.0, th::rgba(0x1c1c1b, 0.16 * a)) } else { (8.0, th::rgba(0xffffff, 0.45 * a)) };
+
+    let mut line = el()
+        .key("dock-seek-line")
+        .absolute(inset, 0.0)
+        .w(w)
+        .h(2.0)
+        .fill(th::veil(if light { 0.11 } else { 0.13 } * a))
+        .transition(Transition::none());
+    if buf_w > 1.0 && a > 0.01 {
+        line = line.child(el().key("dock-seek-buf").absolute(0.0, 0.0).w(buf_w).h(2.0).fill(th::veil(if light { 0.14 } else { 0.17 } * a)).transition(Transition::none()));
+    }
+    if let Some(hw) = hover_w
+        && hw > 1.0
+        && a > 0.01
+    {
+        line = line.child(el().key("dock-seek-preview").absolute(0.0, 0.0).w(hw).h(2.0).fill(fill_col.alpha(0.34 * a)).transition(Transition::none()));
+    }
+    if a > 0.01 {
+        line = line.child(el().key("dock-seek-fill").fill(fill_col).shadow(0.0, glow_blur, glow_col).live_rect(live).transition(Transition::none()));
+    }
+    let clipped_track = el()
+        .key("bar-top-seek-clip")
+        .absolute(0.0, 0.0)
+        .w(width)
+        .h(BAR_H)
+        .clip_rounded(22.0)
+        .transition(Transition::none())
+        .child(line);
+
+    let drag = move |s: &mut State, d: &mut Drag, _tx: &mut Tx| {
+        let f = if d.w > 0.0 { (d.x / d.w).clamp(0.0, 1.0) } else { 0.0 };
+        let up = d.phase == Phase::Up;
+        s.scrubbing = !up;
+        s.seek_hover = if up { None } else { Some(("seek", f, d.x.clamp(0.0, d.w))) };
+        s.player.pos_ms = (f as f64 * s.player.dur_ms as f64) as u64;
+        s.sync_lives();
+        if up {
+            s.seek_frac(f);
+        }
+    };
+    let on_move = move |s: &mut State, p: rune::PointerEvent, _tx: &mut Tx| {
+        if p.w > 1.0 {
+            let f = (p.x / p.w).clamp(0.0, 1.0);
+            let lx = p.x.clamp(0.0, p.w);
+            let changed = s.seek_hover.is_none_or(|(k, _, px)| k != "seek" || (px - lx).abs() >= 1.0);
+            if changed {
+                s.seek_hover = Some(("seek", f, lx));
+            }
+        }
+    };
+    let on_hover = move |s: &mut State, over: bool, _tx: &mut Tx| {
+        if !over && !s.scrubbing && s.seek_hover.is_some_and(|(k, _, _)| k == "seek") {
+            s.seek_hover = None;
+        }
+    };
+    let tip = (bar_vis > 0.5).then(|| seek_time_tip(s, "seek", w, -30.0)).flatten();
+    let thumb_show = s.scrubbing || hover_w.is_some();
+    let hit = el()
+        .key("seek")
+        .role("slider")
+        .absolute(inset, -5.0)
+        .w(w)
+        .h(14.0)
+        .cursor(Cursor::Pointer)
+        .transition(Transition::none())
+        .on_drag(drag)
+        .on_pointer_move_local(on_move)
+        .on_hover_change(on_hover)
+        .children(
+            (a > 0.01 && thumb_show).then(|| {
+                el().key("dock-seek-thumb-band")
+                    .absolute(0.0, 2.0)
+                    .w(w)
+                    .h(8.0)
+                    .transition(Transition::none())
+                    .child(el().key("dock-seek-thumb").radius(4.0).fill(fill_col).shadow(0.0, glow_blur, glow_col).live_rect(thumb_live).transition(Transition::none()))
+            }),
+        )
+        .children(tip);
+    (clipped_track, hit)
 }
 
 /// Where the bar starts and how wide it is in a window `w` wide.
@@ -407,11 +516,18 @@ pub fn bar_span(w: f32) -> (f32, f32) {
 fn playing(s: &State, width: f32, vis: f32) -> El {
     let Some(t) = s.current() else { return el() };
     let lang = s.lang;
-    // Three columns: the track on the left, the transport in the middle, the rest on the right.
-    // The middle keeps to the middle of the bar; the sides share what is left. A narrow bar packs
-    // the transport closer, so all seven buttons stay.
-    let narrow = width < 900.0;
-    let mid_w = if narrow { (width * 0.34).clamp(250.0, 300.0) } else { (width * 0.36).clamp(280.0, 460.0) };
+    // Three columns: track info on the left, vertically centered transport in the middle,
+    // utilities on the right. Progress runs along the top edge of the dock pill.
+    let narrow = width < 920.0;
+    let show_times = width >= 980.0;
+    let time_w = if s.player.dur_ms >= 3_600_000 { 52.0 } else { 38.0 };
+    let mid_w = if show_times {
+        (width * 0.42).clamp(368.0, 440.0)
+    } else if narrow {
+        (width * 0.36).clamp(264.0, 310.0)
+    } else {
+        (width * 0.36).clamp(296.0, 360.0)
+    };
     let side_w = ((width - mid_w) * 0.5 - 14.0).max(120.0);
     let can_match = !fx::cpu_mode() && s.page != Page::Home;
 
@@ -443,50 +559,63 @@ fn playing(s: &State, width: f32, vis: f32) -> El {
         .child(if s.np_open {
             el().key("bar-cover-gap").w(BAR_COVER).h(BAR_COVER)
         } else {
-            let cov = kit::playing_cover(s, t, BAR_COVER, 10.0, "bar-cover-mark").key("bar-cover");
-            if can_match { cov.matched("np-cover").animated_changes().motion(th::FLIGHT) } else { cov }
+            let cov = kit::playing_cover(s, t, BAR_COVER, 11.0, "bar-cover-mark").key("bar-cover");
+            if can_match { cov.matched("np-cover").matched_motion(th::FLIGHT_CLOSE).animated_changes().motion(th::FLIGHT_CLOSE) } else { cov }
         })
         .child(now_text);
 
-    // Not this one and liked at the two ends, shuffle and repeat inside them: as in the open player.
+    // Centered, slightly larger transport controls with uniform circular hover halos.
     let bad = t.clone();
+    let t_btn = if narrow { 34.0 } else { 36.0 };
+    let t_skip = if narrow { 36.0 } else { 38.0 };
+    let t_play = if narrow { 40.0 } else { 44.0 };
+    let t_glyph = if narrow { 18.0 } else { 19.0 };
     let mut transport = row()
         .key("bar-transport")
-        .h(32.0)
-        .gap(if narrow { 2.0 } else { 6.0 })
+        .h(t_play)
+        .gap(if narrow { 3.0 } else { 6.0 })
         .items_center()
         .justify_center()
-        .offset(0.0, (1.0 - vis) * 8.0)
-        .child(kit::np_like_button(s, t, 32.0, 18.0))
-        .child(shuffle_btn(s))
-        .child(kit::skip_btn(s, false, "prev", &ni::PREV, 18.0, 32.0, th::text2()))
-        .child(kit::bar_play_btn(s, 36.0, 22.0))
-        .child(kit::skip_btn(s, true, "next", &ni::NEXT, 18.0, 32.0, th::text2()))
-        .child(repeat_btn(s))
-        .child(kit::quiet_btn("dock-dislike", &ni::DISLIKE, 18.0, 32.0, th::text3(), S::Dislike.get(lang)).on_press(move |s: &mut State| s.dislike(&bad)));
-    if vis < 0.999 {
-        transport = transport.opacity(vis);
+        .child(kit::np_like_button(s, t, t_btn, t_glyph))
+        .child(shuffle_btn_sized(s, t_btn, t_glyph))
+        .child(kit::skip_btn(s, false, "prev", &ni::PREV, t_glyph + 1.0, t_skip, th::text()))
+        .child(kit::bar_play_btn(s, t_play, if narrow { 18.0 } else { 20.0 }))
+        .child(kit::skip_btn(s, true, "next", &ni::NEXT, t_glyph + 1.0, t_skip, th::text()))
+        .child(repeat_btn_sized(s, t_btn, t_glyph))
+        .child({
+            let disliked = s.is_disliked(&t.id);
+            let col = if disliked { th::rgb(0xef5350) } else { th::text3() };
+            let mut b = kit::quiet_btn("dock-dislike", &ni::DISLIKE, t_glyph, t_btn, col, S::Dislike.get(lang))
+                .checked(disliked)
+                .on_press(move |s: &mut State| s.toggle_dislike(&bad));
+            if disliked {
+                b = b.fill(th::rgba(0xef5350, 0.16));
+            }
+            b
+        });
+    let mut middle = row().key("bar-mid").w(mid_w).h_full().gap(10.0).items_center().justify_center().offset(0.0, (1.0 - vis) * 8.0);
+    if show_times {
+        middle = middle
+            .child(label("0:00", th::MONO, th::text3().alpha(vis)).live_text(&s.lives.clock).w(time_w).align(Align::End))
+            .child(transport)
+            .child(label("-0:00", th::MONO, th::text3().alpha(vis)).live_text(&s.lives.remaining).w(time_w));
+    } else {
+        if vis < 0.999 {
+            transport = transport.opacity(vis);
+        }
+        middle = middle.child(transport);
     }
-    let time_w = if s.player.dur_ms >= 3_600_000 { 58.0 } else { 40.0 };
-    let seek_w = (mid_w - 2.0 * time_w - 16.0).max(40.0);
-    let seek = row()
-        .key("bar-seek")
-        .w_full()
-        .h(16.0)
-        .gap(8.0)
-        .items_center()
-        .offset(0.0, (1.0 - vis) * 8.0)
-        .child(label("0:00", th::MONO, th::text3().alpha(vis)).live_text(&s.lives.clock).w(time_w).align(Align::End))
-        .child(row().grow(1.0).min_w(0.0).child(seek_bars_alpha(s, "seek", crate::ui::np::seed_of(&t.id), seek_w, 18.0, true, vis)))
-        .child(label("-0:00", th::MONO, th::text3().alpha(vis)).live_text(&s.lives.remaining).w(time_w));
-    let middle = col().key("bar-mid").w(mid_w).gap(2.0).items_center().child(transport).child(seek);
+    if show_times && vis < 0.999 {
+        middle = middle.opacity(vis);
+    }
 
     // The right side takes what fits, most needed first: More and the volume always, then the
     // quality (its pill, or just its icon), the queue, the lyrics, the mini player, and last the
     // volume slider beside the speaker. They stay in one order on screen.
     let rbtn = RIGHT_BTN;
+    let rglyph = 19.0;
     let pill_text = bar_quality_text(s);
-    let pill_w = kit::measure_w(&pill_text, BADGE_STYLE).ceil() + 2.0 * 8.0 + 2.0 * 2.0 + 2.0;
+    let pill_w = kit::measure_w(&pill_text, BADGE_STYLE).ceil() + 2.0 * 10.0 + 2.0 * 2.0 + 2.0;
     let mut room = side_w - 2.0 * (rbtn + RIGHT_GAP);
     let mut take = |w: f32| {
         let fits = room >= w + RIGHT_GAP;
@@ -502,25 +631,25 @@ fn playing(s: &State, width: f32, vis: f32) -> El {
     let mini_on = lyrics_on && take(rbtn);
     let inline_vol = mini_on && take(VOL_SLIDER_W);
 
-    let mut right = row().key("bar-right").w(side_w).h(56.0).gap(RIGHT_GAP).justify_end().items_center();
+    let mut right = row().key("bar-right").w(side_w).h_full().gap(RIGHT_GAP).justify_end().items_center();
     if lyrics_on {
         right = right.child(if s.lyrics_missing() {
-            kit::quiet_off("bar-lyrics", &ni::LYRICS, 18.0, rbtn, S::NoLyricsShort.get(lang))
+            kit::quiet_off("bar-lyrics", &ni::LYRICS, rglyph, rbtn, S::NoLyricsShort.get(lang))
         } else {
-            kit::quiet_btn("bar-lyrics", &ni::LYRICS, 18.0, rbtn, th::text2(), S::Lyrics.get(lang)).on_press(|s: &mut State| {
+            kit::quiet_btn("bar-lyrics", &ni::LYRICS, rglyph, rbtn, th::text2(), S::Lyrics.get(lang)).on_press(|s: &mut State| {
                 s.set_np_tab(NpTab::Lyrics);
                 s.set_np(true);
             })
         });
     }
     if queue_on {
-        right = right.child(kit::quiet_btn("bar-queue", &ni::QUEUE, 18.0, rbtn, th::text2(), S::Queue.get(lang)).on_press(|s: &mut State| {
+        right = right.child(kit::quiet_btn("bar-queue", &ni::QUEUE, rglyph, rbtn, th::text2(), S::Queue.get(lang)).on_press(|s: &mut State| {
             s.set_np_tab(NpTab::Queue);
             s.set_np(true);
         }));
     }
     if pill {
-        right = right.child(quality_pill(s, "bar-quality", pill_text, 24.0).mx(2.0));
+        right = right.child(quality_pill(s, "bar-quality", pill_text, 28.0).mx(2.0));
     } else if quality_icon {
         right = right.child(quality_btn_at(s, "bar-quality", rbtn, th::text2()));
     }
@@ -529,12 +658,12 @@ fn playing(s: &State, width: f32, vis: f32) -> El {
     right = if inline_vol { right.child(volume_inline(s)) } else { right.child(volume_btn(s, rbtn)) };
     if mini_on {
         right = right.child(
-            kit::quiet_toggle("bar-mini", &ni::MINI, 18.0, rbtn, s.mini_open, S::MiniPlayer.get(lang)).on_press(|s: &mut State| s.toggle_mini_player()),
+            kit::quiet_toggle("bar-mini", &ni::MINI, rglyph, rbtn, s.mini_open, S::MiniPlayer.get(lang)).on_press(|s: &mut State| s.toggle_mini_player()),
         );
     }
     // What can be done with the track (as the right click on it, or the open player's "more").
     right = right.child(
-        kit::quiet_btn("bar-more", &ni::MORE, 18.0, rbtn, th::text2(), S::More.get(lang)).on_press(|s: &mut State| s.open_player_menu(rune::PopupAnchor::Key("bar-more".into()))),
+        kit::quiet_btn("bar-more", &ni::MORE, rglyph, rbtn, th::text2(), S::More.get(lang)).on_press(|s: &mut State| s.open_player_menu(rune::PopupAnchor::Key("bar-more".into()))),
     );
     right = right.offset(0.0, (1.0 - vis) * 8.0);
     if vis < 0.999 {
@@ -546,7 +675,8 @@ fn playing(s: &State, width: f32, vis: f32) -> El {
         .w_full()
         .h_full()
         .pl((BAR_H - BAR_COVER) * 0.5)
-        .pr(10.0)
+        .pr(12.0)
+        .pt(2.0)
         .items_center()
         .justify_between()
         .transition(Transition::none())
@@ -565,17 +695,17 @@ pub(super) fn volume_wheel(s: &mut State, e: rune::WheelEvent, _tx: &mut Tx) -> 
     true
 }
 
-/// Modern horizontal volume slider shared by the mini-player bar and Now Playing.
+/// Minimalist horizontal volume slider shared by the dock bar and Now Playing.
 pub(super) fn volume_slider(s: &State, key: &'static str, w: f32) -> El {
     let v = s.player.volume.clamp(0.0, 1.0);
-    let fill_w = if v > 0.005 { (w * v).max(4.0) } else { 0.0 };
-    let thumb_x = (w * v - 6.0).clamp(0.0, (w - 12.0).max(0.0));
+    let fill_w = if v > 0.005 { (w * v).max(3.0) } else { 0.0 };
+    let thumb_x = (w * v - 5.0).clamp(0.0, (w - 10.0).max(0.0));
     let vol_spring = rune::Spring::new(0.11, 0.0);
     el().key(key)
         .role("slider")
         .label(S::Volume.get(s.lang))
         .w(w)
-        .h(28.0)
+        .h(24.0)
         .cursor(Cursor::Pointer)
         .hov_group()
         .on_wheel(volume_wheel)
@@ -583,9 +713,9 @@ pub(super) fn volume_slider(s: &State, key: &'static str, w: f32) -> El {
             let f = if d.w > 0.0 { (d.x / d.w).clamp(0.0, 1.0) } else { 0.0 };
             s.set_volume(f);
         })
-        .child(el().absolute(0.0, 12.0).w(w).h(4.0).radius(2.0).fill(th::veil(0.16)))
-        .child(el().key(format!("{key}-fill")).absolute(0.0, 12.0).w(fill_w).h(4.0).radius(2.0).fill(th::text2()).gcol(th::text()).animated_changes().motion(vol_spring))
-        .child(el().key(format!("{key}-thumb")).absolute(thumb_x, 8.0).w(12.0).h(12.0).radius(6.0).fill(th::text()).gop(0.0, 1.0).animated_changes().motion(vol_spring))
+        .child(el().absolute(0.0, 10.5).w(w).h(3.0).radius(1.5).fill(th::veil(0.14)))
+        .child(el().key(format!("{key}-fill")).absolute(0.0, 10.5).w(fill_w).h(3.0).radius(1.5).fill(th::text().alpha(0.72)).gcol(th::text()).animated_changes().motion(vol_spring))
+        .child(el().key(format!("{key}-thumb")).absolute(thumb_x, 7.0).w(10.0).h(10.0).radius(5.0).fill(th::text()).gop(0.0, 1.0).animated_changes().motion(vol_spring))
 }
 
 /// The speaker and a slider beside it: pressing the speaker mutes (and brings the volume back),
@@ -604,12 +734,13 @@ fn volume_inline(s: &State) -> El {
 }
 
 /// The bar's buttons on the right, and the room between them.
-const RIGHT_BTN: f32 = 32.0;
-const RIGHT_GAP: f32 = 2.0;
+const RIGHT_BTN: f32 = 36.0;
+const RIGHT_GAP: f32 = 3.0;
 /// What the inline volume adds to the speaker: the slider and its padding.
 const VOL_SLIDER_W: f32 = 60.0 + 2.0 + 4.0;
 
 /// The speaker opens the volume card on hover, adjusts volume on wheel, and mutes on click.
+/// Uses the same circular `quiet_btn` hover halo as every other control in the dock.
 fn volume_btn(s: &State, size: f32) -> El {
     let v = s.player.volume;
     let ic = if v < 0.01 {
@@ -620,8 +751,8 @@ fn volume_btn(s: &State, size: f32) -> El {
         &ni::VOLUME
     };
     let on = s.vol_open;
-    let b = kit::ibtn("vol-btn", ic, 18.0, size, th::text2(), S::Volume.get(s.lang)).checked(on);
-    (if on { b.fill(th::veil(0.10)) } else { b })
+    let b = kit::quiet_btn("vol-btn", ic, 19.0, size, if on { th::text() } else { th::text2() }, S::Volume.get(s.lang)).checked(on);
+    (if on { b.fill(th::glass_hover()) } else { b })
         .on_wheel(volume_wheel)
         .on_hover_change(|s: &mut State, over: bool, _tx: &mut Tx| {
             s.vol_button_hover = over;
@@ -635,7 +766,7 @@ fn volume_btn(s: &State, size: f32) -> El {
         .on_press(State::toggle_mute)
 }
 
-const BADGE_STYLE: rune::TextStyle = rune::TextStyle::new(11.0, 500.0).family(th::SANS).tracking(0.15).lh(14.0).features("'tnum' 1");
+const BADGE_STYLE: TextStyle = TextStyle::new(11.0, 500.0).family(th::SANS).tracking(0.15).lh(14.0).features("'tnum' 1");
 
 /// Cached maximum audio quality offered by Yandex for the currently playing track.
 /// Prefers the higher of the probed maximum and the live playing stream so lossless streams
@@ -706,15 +837,14 @@ fn quality_pill(s: &State, key: &'static str, text: String, h: f32) -> El {
         .help(tip)
         .checked(open)
         .h(h)
-        .px(8.0)
+        .px(9.0)
         .radius(h * 0.5)
         .items_center()
         .cursor(Cursor::Pointer)
-        .fill(th::veil(if open { 0.12 } else { 0.06 }))
-        .border(1.0, th::veil(if open { 0.16 } else { 0.08 }))
-        .hov(th::veil(0.06))
-        .press(th::veil(0.10))
-        .press_scale(th::PRESS)
+        .fill(if open { th::veil(0.13) } else { th::glass_fill() })
+        .border(1.0, if open { th::veil(0.20) } else { th::glass_border() })
+        .hov(th::glass_hover())
+        .glow_press(h * 0.5)
         .on_press(move |s: &mut State| s.open_popover(Popover::Quality { anchor: key.into() }))
         .child(label(text, BADGE_STYLE, if open { th::text() } else { th::text2() }))
 }
@@ -736,56 +866,169 @@ pub fn wave_playing(s: &State) -> bool {
 
 // ---- shared with the player page ----------------------------------------------------------------------
 
-pub fn shuffle_btn(s: &State) -> El {
-    kit::quiet_toggle("shuffle", &ni::SHUFFLE, 18.0, 32.0, s.player.shuffle, S::Shuffle.get(s.lang)).on_press(|s: &mut State| s.toggle_shuffle())
+pub fn shuffle_btn_sized(s: &State, size: f32, glyph: f32) -> El {
+    kit::quiet_toggle("shuffle", &ni::SHUFFLE, glyph, size, s.player.shuffle, S::Shuffle.get(s.lang)).on_press(|s: &mut State| s.toggle_shuffle())
 }
 
-pub fn repeat_btn(s: &State) -> El {
+pub fn repeat_btn_sized(s: &State, size: f32, glyph: f32) -> El {
     let ic = if s.player.repeat == Repeat::One { &ni::REPEAT_ONE } else { &ni::REPEAT };
-    kit::quiet_toggle("repeat", ic, 18.0, 32.0, s.player.repeat != Repeat::Off, S::Repeat.get(s.lang)).on_press(|s: &mut State| s.cycle_repeat())
+    kit::quiet_toggle("repeat", ic, glyph, size, s.player.repeat != Repeat::Off, S::Repeat.get(s.lang)).on_press(|s: &mut State| s.cycle_repeat())
 }
 
-/// The seek line: drawn with `fx::BARS` once its shader is ready, or as a lightweight native RUNE
-/// progress bar driven by a `Live<[f32; 4]>` handle (zero view rebuilds) when shaders are off.
-pub fn seek_bars_alpha(s: &State, key: &'static str, seed: f32, width: f32, h: f32, dock: bool, alpha: f32) -> El {
+/// Floating obsidian timestamp pill with a downward pointer droplet shown above a hovered or
+/// scrubbed track seek bar.
+pub fn seek_time_tip(s: &State, key: &'static str, bar_w: f32, top_y: f32) -> Option<El> {
+    let (k, frac, lx) = s.seek_hover?;
+    if k != key || s.player.dur_ms == 0 || bar_w <= 1.0 {
+        return None;
+    }
+    let ms = (f64::from(frac.clamp(0.0, 1.0)) * s.player.dur_ms as f64).round() as u64;
+    let txt = crate::player::fmt_time(ms);
+    let style = TextStyle::new(11.5, 580.0).family(th::SANS).lh(15.0).features("'tnum' 1");
+    let tw = kit::measure_w(&txt, style).ceil();
+    let pw = (tw + 18.0).clamp(44.0, 82.0);
+    let ph = 24.0;
+    let cx = lx.clamp(0.0, bar_w);
+    let px = (cx - pw * 0.5).clamp(0.0, (bar_w - pw).max(0.0)).round();
+    let tip_x = (cx - px - 6.0).clamp(6.0, (pw - 18.0).max(6.0)).round();
+    let light = th::light();
+    let bg = if light { th::rgba(0xfbfbfd, 0.98) } else { th::rgba(0x0a0b10, 0.96) };
+    let rim = if light { th::rgba(0x1c1c1b, 0.14) } else { th::rgba(0xffffff, 0.20) };
+    let sh_col = th::rgba(0x000000, if light { 0.16 } else { 0.52 });
+    Some(
+        el().key(format!("{key}-tip"))
+            .absolute(px, top_y)
+            .w(pw)
+            .h(ph + 7.0)
+            .transition(Transition::none())
+            .instant_changes()
+            .child(
+                row()
+                    .w(pw)
+                    .h(ph)
+                    .radius(8.0)
+                    .center()
+                    .fill(bg)
+                    .border(1.0, rim)
+                    .shadow(6.0, 16.0, sh_col)
+                    .child(label(txt, style, th::text())),
+            )
+            .child(icon(&icons::TOOLTIP_DROPLET, 12.0).color(bg).absolute(tip_x, ph - 2.0)),
+    )
+}
+
+/// Seek line for Now Playing (`fx::BARS` when waveform is enabled, or native progress bar with
+/// buffered indicator, full-height hover wash, and optional pastel cover accent tint).
+#[expect(clippy::too_many_arguments, reason = "seek bar geometry, mode, alpha, and optional accent tint")]
+pub fn seek_bars_tinted(s: &State, key: &'static str, seed: f32, width: f32, h: f32, dock: bool, alpha: f32, tint: Option<rune::Color>) -> El {
     let a = alpha.clamp(0.0, 1.0);
-    let drag = |s: &mut State, d: &mut Drag, _tx: &mut Tx| {
+    let drag = move |s: &mut State, d: &mut Drag, _tx: &mut Tx| {
         let f = if d.w > 0.0 { (d.x / d.w).clamp(0.0, 1.0) } else { 0.0 };
         let up = d.phase == Phase::Up;
         s.scrubbing = !up;
+        s.seek_hover = if up { None } else { Some((key, f, d.x.clamp(0.0, d.w))) };
         s.player.pos_ms = (f as f64 * s.player.dur_ms as f64) as u64;
         s.sync_lives();
         if up {
             s.seek_frac(f);
         }
     };
-    let slot = el().key(key).role("slider").w_full().h(h).cursor(Cursor::Pointer).transition(Transition::none()).on_drag(drag);
-    if s.settings.stage.waveform && fx::bars_ready() {
-        let (pitch, bar) = if h < 24.0 { (5.0, 2.5) } else { (6.0, 3.0) };
-        return slot.child(el().key(format!("{key}-bars")).absolute(0.0, 0.0).w_full().h_full().transition(Transition::none()).fx(fx::BARS).fx_data([seed, pitch, bar, 1.0 - a]));
-    }
+    let on_move = move |s: &mut State, p: rune::PointerEvent, _tx: &mut Tx| {
+        if p.w > 1.0 {
+            let f = (p.x / p.w).clamp(0.0, 1.0);
+            let lx = p.x.clamp(0.0, p.w);
+            let changed = s.seek_hover.is_none_or(|(k, _, px)| k != key || (px - lx).abs() >= 1.0);
+            if changed {
+                s.seek_hover = Some((key, f, lx));
+            }
+        }
+    };
+    let on_hover = move |s: &mut State, over: bool, _tx: &mut Tx| {
+        if !over && !s.scrubbing && s.seek_hover.is_some_and(|(k, _, _)| k == key) {
+            s.seek_hover = None;
+        }
+    };
     let w = width.max(40.0);
+    let tip = (a > 0.5).then(|| seek_time_tip(s, key, w, if h < 24.0 { -30.0 } else { -26.0 })).flatten();
+    let slot = el()
+        .key(key)
+        .role("slider")
+        .w_full()
+        .h(h)
+        .cursor(Cursor::Pointer)
+        .transition(Transition::none())
+        .on_drag(drag)
+        .on_pointer_move_local(on_move)
+        .on_hover_change(on_hover);
+    if !dock && s.settings.stage.waveform && fx::bars_ready() {
+        let (pitch, bar) = if h < 24.0 { (5.0, 2.5) } else { (6.0, 3.0) };
+        return slot
+            .child(el().key(format!("{key}-bars")).absolute(0.0, 0.0).w_full().h_full().transition(Transition::none()).fx(fx::BARS).fx_data([seed, pitch, bar, 1.0 - a]))
+            .children(tip);
+    }
     let frac = if s.player.dur_ms > 0 { (s.player.pos_ms as f32 / s.player.dur_ms as f32).clamp(0.0, 1.0) } else { 0.0 };
+    let buf_frac = if s.player.loading { 0.0 } else { s.player.buffered_frac.clamp(0.0, 1.0).max(frac) };
+    let buf_w = (w * buf_frac).round();
+    let hover_w = s.seek_hover.and_then(|(k, _, lx)| (k == key).then_some(lx.clamp(0.0, w).round()));
     let (live, thumb_live) = s.update_seek_live(dock, w, frac);
-    let band_top = ((h - 12.0) * 0.5).max(0.0);
+    let band_h: f32 = if dock { 10.0 } else { 12.0 };
+    let line_h: f32 = if dock { 3.5 } else { 4.0 };
+    let line_r = line_h * 0.5;
+    let line_y = ((band_h - line_h) * 0.5).round();
+    let band_top = ((h - band_h) * 0.5).max(0.0);
     let thumb_rest = if s.scrubbing { 1.0 } else { 0.0 };
-    slot.hov_group().child(
-        el().key(format!("{key}-band"))
-            .absolute(0.0, band_top)
-            .w(w)
-            .h(12.0)
-            .transition(Transition::none())
-            .child(
-                el().key(format!("{key}-track"))
-                    .absolute(0.0, 4.0)
-                    .w(w)
-                    .h(4.0)
-                    .radius(2.0)
-                    .fill(th::veil(0.18 * a))
-                    .hov(th::veil(0.08 * a))
-                    .transition(Transition::none())
-                    .child(el().key(format!("{key}-fill")).radius(2.0).fill(th::text().alpha(a)).live_rect(live).transition(Transition::none())),
-            )
-            .child(el().key(format!("{key}-thumb")).radius(6.0).fill(th::text().alpha(a)).live_rect(thumb_live).gop(thumb_rest, 1.0).transition(Transition::none())),
-    )
+    let light = th::light();
+    let fill_col = tint.unwrap_or_else(th::text).alpha(a);
+    let (glow_blur, glow_col) = if light {
+        (6.0, tint.unwrap_or_else(|| th::rgb(0x1c1c1b)).alpha(0.22 * a))
+    } else {
+        (11.0, tint.unwrap_or_else(|| th::rgb(0xffffff)).alpha(0.55 * a))
+    };
+    let mut track = el()
+        .key(format!("{key}-track"))
+        .absolute(0.0, line_y)
+        .w(w)
+        .h(line_h)
+        .radius(line_r)
+        .fill(th::veil(if light { 0.12 } else { 0.13 } * a))
+        .transition(Transition::none())
+        // Full-hit-box hover wash driven by `slot.hov_group()` so hovering anywhere inside the
+        // tall slider zone lights up the line, matching the tooltip's hit area.
+        .child(el().key(format!("{key}-hov")).absolute(0.0, 0.0).w_full().h_full().radius(line_r).fill(th::veil(if light { 0.09 } else { 0.11 } * a)).gop(0.0, 1.0).transition(Transition::none()));
+    if buf_w > 1.0 {
+        track = track.child(
+            el().key(format!("{key}-buf"))
+                .absolute(0.0, 0.0)
+                .w(buf_w)
+                .h(line_h)
+                .radius(line_r)
+                .fill(th::veil(if light { 0.14 } else { 0.17 } * a))
+                .transition(Transition::none()),
+        );
+    }
+    if let Some(hw) = hover_w
+        && hw > 1.0
+    {
+        track = track.child(
+            el().key(format!("{key}-preview"))
+                .absolute(0.0, 0.0)
+                .w(hw)
+                .h(line_h)
+                .radius(line_r)
+                .fill(fill_col.alpha(0.32 * a))
+                .transition(Transition::none()),
+        );
+    }
+    track = track.child(el().key(format!("{key}-fill")).radius(line_r).fill(fill_col).shadow(0.0, glow_blur, glow_col).live_rect(live).transition(Transition::none()));
+    slot.hov_group()
+        .child(
+            el().key(format!("{key}-band"))
+                .absolute(0.0, band_top)
+                .w(w)
+                .h(band_h)
+                .transition(Transition::none())
+                .child(track)
+                .child(el().key(format!("{key}-thumb")).radius(band_h * 0.5).fill(fill_col).shadow(0.0, glow_blur, glow_col).live_rect(thumb_live).gop(thumb_rest, 1.0).transition(Transition::none())),
+        )
+        .children(tip)
 }

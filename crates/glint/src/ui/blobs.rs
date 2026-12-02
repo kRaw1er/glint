@@ -52,12 +52,14 @@ pub enum Family {
     /// Stage Home My Wave: 3D-textured fluid wave backdrop.
     Liquid = 19,
     /// A rounder, calmer pebble of the same liquid.
+    #[expect(dead_code, reason = "shader family id matched in mood.wgsl and outline.rs")]
     Pebble = 20,
     // The pictures of the moods, in the same printed liquid, each drawn a little differently for
     // every seed.
     /// A heart, its lobes uneven, beating slowly.
     Heart = 9,
     /// A lightning bolt that crackles now and then.
+    #[expect(dead_code, reason = "shader family id matched in mood.wgsl and outline.rs")]
     Bolt = 10,
     /// A crescent moon.
     Moon = 11,
@@ -87,22 +89,6 @@ impl Family {
             Family::Pebble => 1.06,
             _ => 1.045,
         }
-    }
-}
-
-/// The picture of a mood (of My Wave's moods, by their id): a heart for what you love, a star
-/// for something new, a crown for what everyone plays, a bolt of energy, a calm moon, a sun for
-/// fun and a drop for sadness.
-pub fn mood_family(id: &str) -> Family {
-    match id {
-        "favorite" => Family::Heart,
-        "discover" => Family::Star,
-        "popular" => Family::Crown,
-        "energetic" => Family::Bolt,
-        "calm" => Family::Moon,
-        "fun" => Family::Sun,
-        "sad" => Family::Drop,
-        _ => Family::Pebble,
     }
 }
 

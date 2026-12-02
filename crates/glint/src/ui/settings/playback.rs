@@ -11,7 +11,7 @@ use crate::store::{MiniStyle, PlayerLayout, QualityPref};
 use crate::theme::{self as th, veil};
 use crate::ui::{
     icons,
-    kit::{self, Hover as _, label},
+    kit::{self, GlowPress as _, Hover as _, label},
     menu,
 };
 
@@ -52,6 +52,15 @@ pub(super) fn sound(s: &State, k: &rune_kit::Kit) -> Vec<El> {
 
 pub(super) fn player(s: &State, k: &rune_kit::Kit) -> Vec<El> {
     let lang = s.lang;
+    let style = segmented(
+        k,
+        &[S::PlayerStyleClassic.get(lang), S::PlayerStyleCard.get(lang)],
+        usize::from(s.settings.stage.card),
+        |s, i| {
+            s.settings.stage.card = i == 1;
+            s.mark_settings_dirty();
+        },
+    );
     let layouts = [PlayerLayout::Auto, PlayerLayout::Comfortable, PlayerLayout::Compact, PlayerLayout::Cover];
     let layout = segmented(
         k,
@@ -62,7 +71,10 @@ pub(super) fn player(s: &State, k: &rune_kit::Kit) -> Vec<El> {
             s.mark_settings_dirty();
         },
     );
-    let mut screen = vec![item(S::PlayerLayout.get(lang), None, layout)];
+    let mut screen = vec![
+        item(S::PlayerStyle.get(lang), None, style),
+        item(S::PlayerLayout.get(lang), None, layout),
+    ];
     if s.shaders_active() {
         let stage_fx = toggle(k, s.settings.stage.effects > 0, S::Effects.get(lang), |s| {
             s.settings.stage.effects = u8::from(s.settings.stage.effects == 0);
@@ -100,11 +112,11 @@ fn backdrop_rows(s: &State, k: &rune_kit::Kit) -> Vec<El> {
         .h(28.0)
         .radius(7.0)
         .center()
-        .fill(veil(0.06))
+        .fill(th::glass_fill())
+        .border(1.0, th::glass_border())
         .cursor(Cursor::Pointer)
-        .hov(veil(0.11))
-        .press(veil(0.15))
-        .press_scale(th::PRESS)
+        .hov(th::glass_hover())
+        .glow_press(7.0)
         .on_press(|s: &mut State| s.drop_backdrop())
         .child(icon(&icons::CLOSE, 13.0).color(th::text2()));
     let buttons = row().gap(6.0).items_center().child(pick("bd-change", S::BdChange.get(lang))).child(remove);

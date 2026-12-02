@@ -489,8 +489,7 @@ fn mini_ibtn(m: &MiniState, key: &'static str, ic: &'static Icon, glyph: f32, si
         .cursor(Cursor::Pointer)
         .no_window_drag()
         .hov(veil_c(m, 0.09))
-        .press(veil_c(m, 0.15))
-        .press_scale(th::PRESS)
+        .press(veil_c(m, 0.16))
         .child(icon(ic, glyph).color(color))
 }
 
@@ -511,7 +510,7 @@ fn mini_play_btn(m: &MiniState, size: f32, glyph: f32, over_art: bool) -> El {
         .no_window_drag()
         .fill(bg)
         .hov(bg.alpha(0.90))
-        .press_scale(0.94)
+        .press(bg.alpha(0.80))
         .on_press(|m: &mut MiniState| {
             m.playing = !m.playing;
             m.send(State::toggle_pause);
@@ -534,7 +533,6 @@ fn mini_cover_btn(m: &MiniState, side: f32, radius: f32) -> El {
         .cursor(Cursor::Pointer)
         .no_window_drag()
         .hov_group()
-        .press_scale(0.96)
         .on_press(|m: &mut MiniState| m.send(State::expand_mini_player));
     if let Some(px) = &m.cover {
         box_el = box_el.child(el().w_full().h_full().radius(radius).pixels_fit(px, SurfaceFit::Fill));
@@ -653,7 +651,7 @@ fn chrome_pill(m: &MiniState, over_art: bool) -> El {
             .cursor(Cursor::Pointer)
             .no_window_drag()
             .hov(hov_col)
-            .press_scale(th::PRESS)
+            .press(hov_col)
             .child(icon(ic, 13.0).color(col))
     };
     let pin_ic = if m.always_on_top { &ni::PIN } else { &ni::PIN_OFF };
@@ -755,7 +753,7 @@ fn view_compact(m: &MiniState, w: f32, h: f32, corner: f32) -> El {
                         .items_center()
                         .child(like)
                         .child(prev)
-                        .child(mini_play_btn(m, 32.0, 17.0, false))
+                        .child(mini_play_btn(m, 32.0, 16.0, false))
                         .child(next)
                         .child(el().w(1.0).h(16.0).mx(3.0).fill(veil_c(m, 0.12)).gop(0.25, 1.0))
                         .child(style_btn)
@@ -831,8 +829,7 @@ fn view_cover(m: &MiniState, w: f32, h: f32, corner: f32) -> El {
             .cursor(Cursor::Pointer)
             .no_window_drag()
             .hov(th::rgba(0xffffff, 0.12))
-            .press(th::rgba(0xffffff, 0.20))
-            .press_scale(th::PRESS)
+            .press(th::rgba(0xffffff, 0.22))
             .child(icon(ic, glyph).color(color))
     };
 
@@ -874,20 +871,22 @@ fn view_cover(m: &MiniState, w: f32, h: f32, corner: f32) -> El {
     let deck = th::srgb([(0.055 + r * 0.14).min(0.18), (0.058 + g * 0.14).min(0.18), (0.072 + b * 0.14).min(0.20)]);
     let a = base_opacity(m);
 
+    let art_h = w.max(h - 90.0);
     let art_layer = if let Some(px) = &m.cover {
-        el().absolute(0.0, 0.0).w(w).h(w).pixels_fit(px, SurfaceFit::Fill)
+        el().absolute(0.0, 0.0).w(w).h(art_h).pixels_fit(px, SurfaceFit::Fill)
     } else {
         row()
             .absolute(0.0, 0.0)
             .w(w)
-            .h(w)
+            .h(art_h)
             .center()
             .pb(40.0)
             .fill(deck.alpha(a))
             .child(icon(&ni::NOTE, 48.0).color(th::rgba(0xffffff, 0.24)))
     };
 
-    let fade = el().absolute(0.0, 110.0).w(w).h(h - 110.0).linear_gradient(
+    let fade_y = (h * 0.34).round();
+    let fade = el().absolute(0.0, fade_y).w(w).h((h - fade_y).max(1.0)).linear_gradient(
         std::f32::consts::PI,
         [
             (0.0, deck.alpha(0.0)),
@@ -917,7 +916,7 @@ fn view_cover(m: &MiniState, w: f32, h: f32, corner: f32) -> El {
         .justify_between()
         .child(shuf)
         .child(prev)
-        .child(mini_play_btn(m, 38.0, 19.0, true))
+        .child(mini_play_btn(m, 38.0, 18.0, true))
         .child(next)
         .child(rep);
 
@@ -945,9 +944,11 @@ fn view_cover(m: &MiniState, w: f32, h: f32, corner: f32) -> El {
 }
 
 /// View function for the secondary `"mini"` window.
-pub fn view(m: &MiniState, _cx: &mut rune::Cx<MiniState>) -> El {
-    let (w, h) = m.style.size();
-    let corner = if crate::fx::cpu_mode() { 0.0 } else { 16.0 };
+pub fn view(m: &MiniState, cx: &mut rune::Cx<MiniState>) -> El {
+    cx.help_look(super::kit::help_look(!m.light));
+    let (dw, dh) = m.style.size();
+    let [w, h] = cx.layout_size("mini-root").filter(|&[rw, rh]| rw > 40.0 && rh > 40.0).unwrap_or([dw, dh]);
+    let corner = if crate::fx::cpu_mode() { 0.0 } else { 18.0 };
     let body = match m.style {
         MiniStyle::Compact => view_compact(m, w, h, corner),
         MiniStyle::Standard => view_standard(m, w, h, corner),
@@ -956,8 +957,8 @@ pub fn view(m: &MiniState, _cx: &mut rune::Cx<MiniState>) -> El {
     let border_col = if m.style == MiniStyle::Cover { th::rgba(0xffffff, 0.16) } else { veil_c(m, 0.14) };
     let mut root = el()
         .key("mini-root")
-        .w(w)
-        .h(h)
+        .w_full()
+        .h_full()
         .radius(corner)
         .fill(surface_bg(m))
         .border(1.0, border_col)

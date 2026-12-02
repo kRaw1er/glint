@@ -83,6 +83,7 @@ impl State {
         let (b, uid) = (self.backend.clone(), self.account.as_ref().map_or(0, |a| a.uid));
         let (fc, fc_on) = (self.fkcensor.clone(), self.settings.fkcensor);
         let b2 = b.clone();
+        let b3 = b.clone();
         self.job(async move { b2.home().await }, |s, _, res| match res {
             Ok(v) => {
                 s.home = Load::Ready(v);
@@ -115,6 +116,14 @@ impl State {
                 }
             }
         });
+        if uid > 0 {
+            self.job(async move { b3.disliked_tracks(uid).await }, |s, _, res| {
+                if let Ok(v) = res {
+                    s.disliked = v.iter().map(|t| t.id.clone()).collect();
+                    s.library.disliked_tracks = Load::Ready(v);
+                }
+            });
+        }
         self.preload_library();
     }
 
@@ -264,10 +273,20 @@ impl State {
 
     pub fn load_library_tab(&mut self, tab: LibTab) {
         if self.library.tab != tab {
+            let dir = if tab == LibTab::Overview {
+                -1.0
+            } else if self.library.tab == LibTab::Overview {
+                1.0
+            } else {
+                0.0
+            };
             self.art.bump_page();
             self.art_trim_at = Some(self.now + 1.2);
             self.library.filter.clear();
             self.reset_scroll_key("library");
+            if self.page == Page::Library {
+                self.kick_page_transition(dir);
+            }
         }
         self.library.tab = tab;
         self.preload_library();
@@ -284,7 +303,10 @@ impl State {
             self.library.disliked_tracks = Load::Loading;
             let b2 = b.clone();
             self.job(async move { b2.disliked_tracks(uid).await }, |s, _, res| match res {
-                Ok(v) => s.library.disliked_tracks = Load::Ready(v),
+                Ok(v) => {
+                    s.disliked = v.iter().map(|t| t.id.clone()).collect();
+                    s.library.disliked_tracks = Load::Ready(v);
+                }
                 Err(e) => s.library.disliked_tracks = Load::Failed(e.to_string()),
             });
         }
@@ -300,6 +322,7 @@ impl State {
     /// Removes a track from the user's dislikes list.
     pub fn undislike_track(&mut self, track: &Track) {
         let id = track.id.clone();
+        self.disliked.remove(&id);
         if let Load::Ready(list) = &mut self.library.disliked_tracks {
             list.retain(|t| t.id != id);
         }
@@ -646,6 +669,9 @@ impl State {
     /// Switches an artist page between popular tracks and the full track list (fetched on demand).
     pub fn show_all_artist_tracks(&mut self, all: bool) {
         let Some(Page::Artist(id)) = self.detail.page.clone() else { return };
+        if self.detail.showing_all != all {
+            self.kick_page_transition(if all { 1.0 } else { -1.0 });
+        }
         self.detail.showing_all = all;
         if !all {
             self.detail.tracks = self.detail.popular.clone();

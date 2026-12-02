@@ -3,7 +3,7 @@
 use rune::{Cursor, El, Icon, Tx, row};
 
 use super::icons;
-use super::kit::{Hover as _, label};
+use super::kit::{GlowPress as _, Hover as _, label};
 use crate::app::State;
 use crate::i18n::Lang;
 use crate::theme as th;
@@ -186,9 +186,10 @@ pub(super) fn link_pill(key: &str, ic: &'static Icon, title: String, url: &str, 
         .radius(h * 0.5)
         .items_center()
         .cursor(Cursor::Pointer)
-        .fill(if accent { th::rgba(0xe8394a, 0.22) } else { th::veil(0.06) })
-        .hov(if accent { th::rgba(0xe8394a, 0.32) } else { th::veil(0.1) })
-        .press_scale(th::PRESS)
+        .fill(if accent { th::rgba(0xe8394a, 0.22) } else { th::glass_fill() })
+        .border(1.0, if accent { th::rgba(0xff8a95, 0.28) } else { th::glass_border() })
+        .hov(if accent { th::rgba(0xe8394a, 0.32) } else { th::glass_hover() })
+        .glow_press(h * 0.5)
         .on_press_tx(move |_s: &mut State, tx: &mut Tx| {
             let _ = tx.open_url(&url);
         })

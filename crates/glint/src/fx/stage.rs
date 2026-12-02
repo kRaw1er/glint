@@ -210,8 +210,16 @@ impl Gfx {
         if !still {
             m[3] += ctx.dt * 0.8 * m[0];
         }
+        let fam = d[0] as u32;
+        let pipe = match fam {
+            17 => Pipe::Ribbon,
+            19 => Pipe::Wave,
+            _ => Pipe::Mood,
+        };
         let order = (flags >> 2) as f32;
-        let appear = if still { 1.0 } else { ease_out(((m[2] - 0.04 * order) / 0.55).clamp(0.0, 1.0)) };
+        // Ribbons use `order` to pack fade-out alpha, not a stagger delay, so don't keep `summary.moving`
+        // hot after mount on an unhovered static wave card.
+        let appear = if still || pipe == Pipe::Ribbon { 1.0 } else { ease_out(((m[2] - 0.04 * order) / 0.55).clamp(0.0, 1.0)) };
         summary.moving |= appear < 1.0;
         let mut hue = d[2];
         let whole = hue <= -500.0;
@@ -221,15 +229,9 @@ impl Gfx {
         if hue < 0.0 && !gpu.has_art() {
             hue = -hue - 1.0;
         }
-        let fam = d[0] as u32;
-        let pipe = match fam {
-            17 => Pipe::Ribbon,
-            19 => Pipe::Wave,
-            _ => Pipe::Mood,
-        };
         let mut u = base(i, k, ctx.pass_size, ctx.srgb, 0.0, 0.0, true);
         let raw_t = if still { 3.0 } else { self.shape_t + m[3] };
-        let shape_t = if pipe == Pipe::Ribbon { (raw_t * 24.0).floor() / 24.0 } else { raw_t };
+        let shape_t = if pipe == Pipe::Ribbon { (raw_t * 20.0).floor() / 20.0 } else { raw_t };
         u.p0 = [d[0], d[1], hue, shape_t];
         u.p1 = [m[0], m[1], appear, if still { 0.0 } else { self.shape_music }];
         let mix = if hue < 0.0 && !whole { ctx.cover_mix } else { 1.0 };

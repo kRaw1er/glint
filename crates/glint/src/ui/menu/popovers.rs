@@ -13,7 +13,7 @@ use crate::store::QualityPref;
 use crate::theme as th;
 use crate::ui::{
     icons,
-    kit::{self, Hover as _, ListSrc, label, menu_row},
+    kit::{self, GlowPress as _, Hover as _, ListSrc, label, menu_row},
     np_icons, settings,
 };
 
@@ -23,16 +23,13 @@ pub(super) fn liked_entries(s: &State) -> Vec<Entry> {
     let lang = s.lang;
     let tracks = s.library.tracks.get().map_or(&[][..], Vec::as_slice);
     let mut out: Vec<Entry> = Vec::new();
-    let pinned = s.is_page_pinned(&Page::Library);
-    let (pin_ic, pin_lbl) = if pinned { (&icons::PIN_OFF, S::Unpin) } else { (&icons::PIN, S::Pin) };
-    out.push(Entry::Row(menu_row("la-pin", pin_ic, pin_lbl.get(lang), pinned).on_press(|s: &mut State| {
-        s.close_popover();
-        let title = S::Liked.get(s.lang).to_owned();
-        let cover = s.library.liked_cover.clone();
-        s.toggle_pin_item(PinnedItem { page: Page::Library, title, cover, artist: false });
-    })));
+    let group = |out: &mut Vec<Entry>| {
+        if !out.is_empty() && !matches!(out.last(), Some(Entry::Divider)) {
+            out.push(Entry::Divider);
+        }
+    };
     if !tracks.is_empty() {
-        out.push(Entry::Row(menu_row("la-wave", &icons::SPARKLE, S::WaveByPlaylist.get(lang), false).on_press(|s: &mut State| {
+        out.push(Entry::Row(menu_row("la-wave", &icons::SPARKLE, S::WaveByCollection.get(lang), false).on_press(|s: &mut State| {
             s.close_popover();
             let title = S::LikedTracks.get(s.lang).to_owned();
             s.start_station(&Station::Collection, &title);
@@ -42,19 +39,8 @@ pub(super) fn liked_entries(s: &State) -> Vec<Entry> {
             let list = s.list(ListSrc::Liked);
             s.play_all(list, true);
         })));
-        out.push(Entry::Row(menu_row("la-next", &icons::QUEUE_NEXT, S::PlayAllNext.get(lang), false).on_press(|s: &mut State| {
-            s.close_popover();
-            let list = s.list(ListSrc::Liked);
-            s.queue_many(list, true);
-        })));
-        out.push(Entry::Row(menu_row("la-queue", &icons::QUEUE_ADD, S::AddToQueue.get(lang), false).on_press(|s: &mut State| {
-            s.close_popover();
-            let list = s.list(ListSrc::Liked);
-            s.queue_many(list, false);
-        })));
         let settled = s.downloads_settled(tracks);
         let any_kept = tracks.iter().any(|t| matches!(s.downloads.get(&t.id), Some(DownloadState::Done)));
-        out.push(Entry::Divider);
         if !settled {
             out.push(Entry::Row(menu_row("la-download", &icons::DOWNLOAD, S::DownloadAllLiked.get(lang), false).on_press(|s: &mut State| {
                 s.close_popover();
@@ -70,11 +56,28 @@ pub(super) fn liked_entries(s: &State) -> Vec<Entry> {
                 s.ask_delete_downloads(list);
             })));
         }
+        group(&mut out);
+        out.push(Entry::Row(menu_row("la-next", &icons::QUEUE_NEXT, S::PlayAllNext.get(lang), false).on_press(|s: &mut State| {
+            s.close_popover();
+            let list = s.list(ListSrc::Liked);
+            s.queue_many(list, true);
+        })));
+        out.push(Entry::Row(menu_row("la-queue", &icons::QUEUE_ADD, S::AddToQueue.get(lang), false).on_press(|s: &mut State| {
+            s.close_popover();
+            let list = s.list(ListSrc::Liked);
+            s.queue_many(list, false);
+        })));
     }
+    group(&mut out);
+    let pinned = s.is_page_pinned(&Page::Library);
+    let (pin_ic, pin_lbl) = if pinned { (&icons::PIN_OFF, S::Unpin) } else { (&icons::PIN, S::Pin) };
+    out.push(Entry::Row(menu_row("la-pin", pin_ic, pin_lbl.get(lang), pinned).on_press(|s: &mut State| {
+        s.close_popover();
+        let title = S::Liked.get(s.lang).to_owned();
+        let cover = s.library.liked_cover.clone();
+        s.toggle_pin_item(PinnedItem { page: Page::Library, title, cover, artist: false });
+    })));
     if let Some(link) = s.liked_link() {
-        if !out.is_empty() {
-            out.push(Entry::Divider);
-        }
         out.push(Entry::Row(menu_row("la-share", &icons::COPY, S::CopyLink.get(lang), false).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
             s.close_popover();
             tx.copy(link.clone());
@@ -88,26 +91,42 @@ pub(super) fn liked_entries(s: &State) -> Vec<Entry> {
 pub(super) fn card_entries(s: &State, item: &CardMenu) -> Vec<Entry> {
     let lang = s.lang;
     let mut out: Vec<Entry> = Vec::new();
-    let open_page = item.page.clone();
-    out.push(Entry::Row(menu_row("card-open", &icons::CHEVRON_RIGHT, S::Open.get(lang), false).on_press(move |s: &mut State| {
-        s.close_popover();
-        s.go(open_page.clone());
-    })));
+    let group = |out: &mut Vec<Entry>| {
+        if !out.is_empty() && !matches!(out.last(), Some(Entry::Divider)) {
+            out.push(Entry::Divider);
+        }
+    };
+    match &item.page {
+        Page::Album(id) => {
+            let (id, title) = (id.clone(), item.title.clone());
+            out.push(Entry::Row(menu_row("card-play", &icons::PLAY, S::Play.get(lang), false).on_press(move |s: &mut State| {
+                s.close_popover();
+                s.play_album(&id, &title);
+            })));
+        }
+        Page::Playlist(uid, kind) => {
+            let (uid, kind, title) = (*uid, *kind, item.title.clone());
+            out.push(Entry::Row(menu_row("card-play", &icons::PLAY, S::Play.get(lang), false).on_press(move |s: &mut State| {
+                s.close_popover();
+                s.play_playlist(uid, kind, &title);
+            })));
+        }
+        _ => {}
+    }
     if let Some(station) = item.station.clone() {
+        let wave_label = match &station {
+            Station::Artist(_) => S::WaveByArtist,
+            Station::Album(_) => S::WaveByRelease,
+            Station::Track(_) => S::WaveByTrack,
+            Station::Collection => S::WaveByCollection,
+        };
         let name = item.title.clone();
-        out.push(Entry::Row(menu_row("card-wave", &icons::SPARKLE, S::WaveByRelease.get(lang), false).on_press(move |s: &mut State| {
+        out.push(Entry::Row(menu_row("card-wave", &icons::SPARKLE, wave_label.get(lang), false).on_press(move |s: &mut State| {
             s.close_popover();
             s.start_station(&station, &name);
         })));
     }
-    out.push(Entry::Divider);
-    let pinned = s.is_page_pinned(&item.page);
-    let pin_item = PinnedItem { page: item.page.clone(), title: item.title.clone(), cover: item.cover.clone(), artist: false };
-    let (pin_ic, pin_lbl) = if pinned { (&icons::PIN_OFF, S::Unpin) } else { (&icons::PIN, S::Pin) };
-    out.push(Entry::Row(menu_row("card-pin", pin_ic, pin_lbl.get(lang), pinned).on_press(move |s: &mut State| {
-        s.close_popover();
-        s.toggle_pin_item(pin_item.clone());
-    })));
+    group(&mut out);
     if let Some(like_key) = item.like_key.clone() {
         let liked = s.is_item_liked(&like_key);
         let (ic, lbl) = if liked { (&icons::HEART_FILL, S::RemoveFromCollection) } else { (&icons::HEART, S::AddToCollection) };
@@ -116,8 +135,15 @@ pub(super) fn card_entries(s: &State, item: &CardMenu) -> Vec<Entry> {
             s.toggle_item_like(&like_key);
         })));
     }
+    let pinned = s.is_page_pinned(&item.page);
+    let pin_item = PinnedItem { page: item.page.clone(), title: item.title.clone(), cover: item.cover.clone(), artist: matches!(item.page, Page::Artist(_)) };
+    let (pin_ic, pin_lbl) = if pinned { (&icons::PIN_OFF, S::Unpin) } else { (&icons::PIN, S::Pin) };
+    out.push(Entry::Row(menu_row("card-pin", pin_ic, pin_lbl.get(lang), pinned).on_press(move |s: &mut State| {
+        s.close_popover();
+        s.toggle_pin_item(pin_item.clone());
+    })));
     if let Some(link) = item.link.clone() {
-        out.push(Entry::Divider);
+        group(&mut out);
         out.push(Entry::Row(menu_row("card-share", &icons::COPY, S::CopyLink.get(lang), false).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
             s.close_popover();
             tx.copy(link.clone());
@@ -138,37 +164,6 @@ pub(super) fn action_entries(s: &State) -> Vec<Entry> {
         }
     };
     if !d.tracks.is_empty() {
-        out.push(Entry::Row(menu_row("da-next", &icons::QUEUE_NEXT, S::PlayAllNext.get(lang), false).on_press(|s: &mut State| {
-            s.close_popover();
-            let list = s.detail.tracks.clone();
-            s.queue_many(list, true);
-        })));
-        out.push(Entry::Row(menu_row("da-queue", &icons::QUEUE_ADD, S::AddToQueue.get(lang), false).on_press(|s: &mut State| {
-            s.close_popover();
-            let list = s.detail.tracks.clone();
-            s.queue_many(list, false);
-        })));
-    }
-    if d.like_key.is_some() || d.page.is_some() || !d.tracks.is_empty() || d.artist.is_some() {
-        group(&mut out);
-    }
-    if let Some(key) = &d.like_key {
-        let liked = s.is_item_liked(key);
-        let (ic, name) = if liked { (&icons::HEART_FILL, S::RemoveFromCollection) } else { (&icons::HEART, S::AddToCollection) };
-        out.push(Entry::Row(menu_row("da-like", ic, name.get(lang), false).on_press(|s: &mut State| {
-            s.close_popover();
-            s.toggle_detail_like();
-        })));
-    }
-    if d.page.is_some() {
-        let pin_on = s.detail_is_pinned();
-        let (ic, name) = if pin_on { (&icons::PIN_OFF, S::Unpin) } else { (&icons::PIN, S::Pin) };
-        out.push(Entry::Row(menu_row("da-pin", ic, name.get(lang), pin_on).on_press(|s: &mut State| {
-            s.close_popover();
-            s.toggle_detail_pin();
-        })));
-    }
-    if !d.tracks.is_empty() {
         let download_tracks: &[ym_api::Track] = if d.is_artist {
             match &d.all_tracks {
                 crate::app::Load::Ready(tracks) => tracks.as_slice(),
@@ -187,6 +182,38 @@ pub(super) fn action_entries(s: &State) -> Vec<Entry> {
                 s.download_detail();
             }
         })));
+        out.push(Entry::Row(menu_row("da-next", &icons::QUEUE_NEXT, S::PlayAllNext.get(lang), false).on_press(|s: &mut State| {
+            s.close_popover();
+            let list = s.detail.tracks.clone();
+            s.queue_many(list, true);
+        })));
+        out.push(Entry::Row(menu_row("da-queue", &icons::QUEUE_ADD, S::AddToQueue.get(lang), false).on_press(|s: &mut State| {
+            s.close_popover();
+            let list = s.detail.tracks.clone();
+            s.queue_many(list, false);
+        })));
+    }
+    if d.like_key.is_some() || d.page.is_some() {
+        group(&mut out);
+    }
+    if let Some(key) = &d.like_key {
+        let liked = s.is_item_liked(key);
+        let (ic, name) = if liked { (&icons::HEART_FILL, S::RemoveFromCollection) } else { (&icons::HEART, S::AddToCollection) };
+        out.push(Entry::Row(menu_row("da-like", ic, name.get(lang), false).on_press(|s: &mut State| {
+            s.close_popover();
+            s.toggle_detail_like();
+        })));
+    }
+    if d.page.is_some() {
+        let pin_on = s.detail_is_pinned();
+        let (ic, name) = if pin_on { (&icons::PIN_OFF, S::Unpin) } else { (&icons::PIN, S::Pin) };
+        out.push(Entry::Row(menu_row("da-pin", ic, name.get(lang), pin_on).on_press(|s: &mut State| {
+            s.close_popover();
+            s.toggle_detail_pin();
+        })));
+    }
+    if d.artist.is_some() || d.link.is_some() {
+        group(&mut out);
     }
     if let Some(id) = d.artist.clone() {
         out.push(Entry::Row(menu_row("da-artist", &icons::USER, S::GoToArtist.get(lang), false).on_press(move |s: &mut State| {
@@ -195,7 +222,6 @@ pub(super) fn action_entries(s: &State) -> Vec<Entry> {
         })));
     }
     if let Some(link) = d.link.clone() {
-        group(&mut out);
         out.push(Entry::Row(menu_row("da-share", &icons::COPY, S::CopyLink.get(lang), false).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
             s.close_popover();
             tx.copy(link.clone());
@@ -209,22 +235,6 @@ pub(super) fn action_entries(s: &State) -> Vec<Entry> {
             s.ask_rename_playlist(uid, kind);
             tx.focus_when_shown("name-field", false);
         })));
-        out.push(Entry::Row(menu_row("da-delete", &icons::TRASH, S::DeletePlaylist.get(lang), false).on_press(move |s: &mut State| s.ask_delete_playlist(uid, kind))));
-    }
-    let artist_info = d.is_artist && (!d.links.is_empty() || d.donation.is_some());
-    if !d.facts.is_empty() || artist_info {
-        group(&mut out);
-        let name = if d.is_artist { S::AboutArtist } else { S::Details };
-        out.push(Entry::Row(menu_row("da-about", &icons::INFO, name.get(lang), false).on_press(|s: &mut State| s.open_sheet(Sheet::Page))));
-    }
-    if let Some(url) = d.donation.clone().filter(|_| d.is_artist) {
-        out.push(Entry::Row(menu_row("da-donate", &icons::HEART, S::SupportArtist.get(lang), false).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
-            s.close_popover();
-            let _ = tx.open_url(&url);
-        })));
-    }
-    if let Some((uid, kind)) = s.open_own_playlist() {
-        group(&mut out);
         let private = d.playlist_private;
         let accent = s.pal().accent;
         let label_text = S::PrivatePlaylist.get(lang);
@@ -249,33 +259,103 @@ pub(super) fn action_entries(s: &State) -> Vec<Entry> {
             .checked(private)
             .w_full()
             .h(kit::MENU_ROW)
-            .px(10.0)
+            .px(11.0)
             .gap(10.0)
-            .radius(8.0)
+            .radius(11.0)
             .items_center()
             .cursor(Cursor::Pointer)
-            .hov(th::veil(0.08))
-            .press(th::veil(0.14))
+            .hov(th::glass_hover())
+            .glow_press(11.0)
             .on_press(move |s: &mut State| s.toggle_playlist_visibility(uid, kind))
             .child(icon(&icons::LOCK, 16.0).color(th::text2()))
             .child(label(label_text, th::BODY, th::text()).grow(1.0).min_w(0.0).truncate())
             .child(switch_track);
         out.push(Entry::Row(toggle_row));
+        out.push(Entry::Row(menu_row("da-delete", &icons::TRASH, S::DeletePlaylist.get(lang), false).on_press(move |s: &mut State| s.ask_delete_playlist(uid, kind))));
+    }
+    let artist_info = d.is_artist && (!d.links.is_empty() || d.donation.is_some());
+    if !d.facts.is_empty() || artist_info {
+        group(&mut out);
+        let name = match d.page {
+            Some(Page::Artist(_)) => S::AboutArtist,
+            Some(Page::Album(_)) => S::AboutAlbum,
+            Some(Page::Playlist(..)) => S::AboutPlaylist,
+            _ => S::Details,
+        };
+        out.push(Entry::Row(menu_row("da-about", &icons::INFO, name.get(lang), false).on_press(|s: &mut State| s.open_sheet(Sheet::Page))));
+    }
+    if let Some(url) = d.donation.clone().filter(|_| d.is_artist) {
+        out.push(Entry::Row(menu_row("da-donate", &icons::HEART, S::SupportArtist.get(lang), false).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+            s.close_popover();
+            let _ = tx.open_url(&url);
+        })));
     }
     out
 }
 
 pub(super) fn pinned_entries(s: &State, item: &PinnedItem) -> Vec<Entry> {
     let lang = s.lang;
-    let page = item.page.clone();
     let key = item.key();
-    vec![
-        Entry::Row(menu_row("pinned-open", &icons::CHEVRON_RIGHT, S::Open.get(lang), false).on_press(move |s: &mut State| {
-            s.close_popover();
-            s.go(page.clone());
-        })),
-        Entry::Row(menu_row("pinned-remove", &icons::TRASH, S::Unpin.get(lang), false).on_press(move |s: &mut State| s.remove_pinned(&key))),
-    ]
+    let title = item.title.clone();
+    let mut out: Vec<Entry> = Vec::new();
+    match &item.page {
+        Page::Album(id) => {
+            let id_play = id.clone();
+            let t_play = title.clone();
+            out.push(Entry::Row(menu_row("pinned-play", &icons::PLAY, S::Play.get(lang), false).on_press(move |s: &mut State| {
+                s.close_popover();
+                s.play_album(&id_play, &t_play);
+            })));
+            let station = Station::Album(id.clone());
+            let t_wave = title;
+            out.push(Entry::Row(menu_row("pinned-wave", &icons::SPARKLE, S::WaveByRelease.get(lang), false).on_press(move |s: &mut State| {
+                s.close_popover();
+                s.start_station(&station, &t_wave);
+            })));
+            let link = format!("https://music.yandex.ru/album/{id}");
+            out.push(Entry::Row(menu_row("pinned-share", &icons::COPY, S::CopyLink.get(lang), false).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                s.close_popover();
+                tx.copy(link.clone());
+                let text = s.tr(S::LinkCopied);
+                s.toast(text);
+            })));
+        }
+        Page::Artist(id) => {
+            let station = Station::Artist(id.clone());
+            let t_wave = title;
+            out.push(Entry::Row(menu_row("pinned-wave", &icons::SPARKLE, S::WaveByArtist.get(lang), false).on_press(move |s: &mut State| {
+                s.close_popover();
+                s.start_station(&station, &t_wave);
+            })));
+            let link = format!("https://music.yandex.ru/artist/{id}");
+            out.push(Entry::Row(menu_row("pinned-share", &icons::COPY, S::CopyLink.get(lang), false).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                s.close_popover();
+                tx.copy(link.clone());
+                let text = s.tr(S::LinkCopied);
+                s.toast(text);
+            })));
+        }
+        Page::Playlist(uid, kind) => {
+            let (uid, kind, t_play) = (*uid, *kind, title);
+            out.push(Entry::Row(menu_row("pinned-play", &icons::PLAY, S::Play.get(lang), false).on_press(move |s: &mut State| {
+                s.close_popover();
+                s.play_playlist(uid, kind, &t_play);
+            })));
+        }
+        Page::Library => {
+            out.push(Entry::Row(menu_row("pinned-wave", &icons::SPARKLE, S::WaveByCollection.get(lang), false).on_press(|s: &mut State| {
+                s.close_popover();
+                let title = S::LikedTracks.get(s.lang).to_owned();
+                s.start_station(&Station::Collection, &title);
+            })));
+        }
+        _ => {}
+    }
+    if !out.is_empty() {
+        out.push(Entry::Divider);
+    }
+    out.push(Entry::Row(menu_row("pinned-remove", &icons::PIN_OFF, S::Unpin.get(lang), false).on_press(move |s: &mut State| s.remove_pinned(&key))));
+    out
 }
 
 pub(super) fn download_entries(s: &State) -> Vec<Entry> {
@@ -371,7 +451,7 @@ fn download_row(s: &State, id: &str) -> El {
 }
 
 fn download_head(s: &State) -> Entry {
-    let folder = kit::ibtn("download-folder", &icons::FOLDER, 17.0, 30.0, th::text2(), S::OpenDownloads.get(s.lang)).on_press(|s: &mut State| s.open_download_folder());
+    let folder = kit::ibtn("download-folder", &icons::FOLDER, 17.0, 30.0, th::text2(), S::OpenDownloads.get(s.lang)).on_press_tx(|s: &mut State, tx: &mut rune::Tx| s.open_download_folder(tx));
     let clear = kit::ibtn("download-clear", &icons::TRASH, 17.0, 30.0, th::text2(), S::ClearDownloadHistory.get(s.lang)).on_press(|s: &mut State| s.clear_download_history());
     Entry::Head(
         row().h(HEAD).w_full().px(10.0).items_center().child(label(S::DownloadManager.get(s.lang), th::SECTION, th::text())).child(el().grow(1.0)).child(folder).child(clear),
@@ -445,14 +525,15 @@ fn choice_row(key: String, text: &str, on: bool, pick: impl Fn(&mut State) + 'st
             .checked(on)
             .w_full()
             .h(kit::MENU_ROW)
-            .pl(10.0)
-            .pr(8.0)
+            .pl(11.0)
+            .pr(9.0)
             .gap(10.0)
             .items_center()
-            .radius(8.0)
+            .radius(11.0)
             .cursor(Cursor::Pointer)
-            .hov(th::veil(0.06))
-            .press(th::veil(0.10))
+            .fill(if on { th::veil(0.08) } else { rune::Color::TRANSPARENT })
+            .hov(th::glass_hover())
+            .glow_press(11.0)
             .on_press(move |s: &mut State| {
                 pick(s);
                 s.close_popover();
@@ -552,8 +633,8 @@ pub(super) fn quality_entries(s: &State) -> Vec<Entry> {
             let text = np_icons::quality_label(quality).get(lang);
             let selected = s.settings.quality == quality;
             let ink = if selected { th::text() } else { th::text2() };
-            let detail = crate::ui::dock::quality_rate_text(quality, max, lang, false);
-            let check = row().w(16.0).h_full().center().children(selected.then(|| icon(&icons::CHECK, 15.0).color(th::text())));
+            let detail = crate::ui::dock::quality_rate_text(quality, max, lang, true);
+            let check = row().w(16.0).h_full().center().children(selected.then(|| icon(&icons::CHECK, 14.0).color(th::text())));
             Entry::Row(
                 row()
                     .key(format!("quality-{quality:?}"))
@@ -562,20 +643,20 @@ pub(super) fn quality_entries(s: &State) -> Vec<Entry> {
                     .checked(selected)
                     .w_full()
                     .h(kit::MENU_ROW)
-                    .pl(10.0)
-                    .pr(8.0)
+                    .pl(11.0)
+                    .pr(9.0)
                     .gap(8.0)
                     .items_center()
-                    .radius(8.0)
+                    .radius(10.0)
                     .cursor(Cursor::Pointer)
-                    .fill(if selected { th::veil(0.06) } else { rune::Color::TRANSPARENT })
-                    .hov(th::veil(0.06))
-                    .press(th::veil(0.10))
+                    .fill(if selected { th::veil(0.085) } else { rune::Color::TRANSPARENT })
+                    .hov(th::glass_hover())
+                    .glow_press(10.0)
                     .on_press(move |s: &mut State| {
                         s.set_quality(quality);
                         s.close_popover();
                     })
-                    .child(label(text, th::BODY, ink).grow(1.0).min_w(0.0).truncate())
+                    .child(label(text, if selected { th::BODY_M } else { th::BODY }, ink).grow(1.0).min_w(0.0).truncate())
                     .child(label(detail, th::MONO, if selected { th::text2() } else { th::text3() }))
                     .child(check),
             )

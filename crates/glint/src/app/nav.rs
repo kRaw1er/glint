@@ -29,6 +29,23 @@ impl State {
         self.scroll_restore = Some((key.to_owned(), 0.0, self.now + 0.6));
     }
 
+    /// Starts an interruptible critically damped page transition (`0.0` = root dissolve,
+    /// `+1.0` = drill-in/forward, `-1.0` = back).
+    pub(crate) fn kick_page_transition(&mut self, dir: f32) {
+        if self.headless || self.settings.reduce_motion || crate::fx::cpu_mode() {
+            self.page_pop = super::Pop { t: 1.0, v: 0.0 };
+            self.page_dir = 0.0;
+            return;
+        }
+        let carry = if (self.page_dir - dir).abs() < 0.1 {
+            self.page_pop.v.clamp(0.0, 2.0) * 0.25
+        } else {
+            0.0
+        };
+        self.page_dir = dir;
+        self.page_pop = super::Pop { t: 0.0, v: carry };
+    }
+
     pub fn go(&mut self, page: Page) {
         if self.page == Page::Search && page != Page::Search {
             self.remember_search();
@@ -53,8 +70,10 @@ impl State {
         }
         self.glide.active = false;
         if self.page != page {
+            let dir = if matches!(page, Page::Album(_) | Page::Playlist(..) | Page::Artist(_)) { 1.0 } else { 0.0 };
             self.reset_scroll(&page);
             self.page = page.clone();
+            self.kick_page_transition(dir);
             self.art_trim_at = Some(self.now + 0.5);
             self.enter(page);
         }
@@ -73,12 +92,26 @@ impl State {
         self.scroll_restore = Some((key, 0.0, self.now + 0.6));
     }
 
+    /// Saves the active page's current scroll offset (for restoring after Now Playing closes).
+    pub(crate) fn save_current_scroll(&mut self) {
+        let key = self.page.key();
+        if let Some([offset, _]) = page_scroll(&key) {
+            self.scroll_memory.insert(key, offset);
+        }
+    }
+
+    /// Restores the active page's saved scroll offset when returning from full-screen Now Playing.
+    pub(crate) fn restore_current_scroll(&mut self) {
+        let key = self.page.key();
+        if self.np.t >= 0.999 {
+            clear_scroll(&key);
+        }
+        self.scroll_restore = self.scroll_memory.get(&key).copied().filter(|y| *y > 1.0).map(|y| (key, y, self.now + 4.0));
+    }
+
     /// Remembers the current scroll offset and schedules restoration for `to`.
     fn keep_scroll(&mut self, to: &Page) {
-        let from = self.page.key();
-        if let Some([offset, _]) = page_scroll(&from) {
-            self.scroll_memory.insert(from, offset);
-        }
+        self.save_current_scroll();
         let key = to.key();
         clear_scroll(&key);
         self.scroll_restore = self.scroll_memory.get(&key).copied().filter(|y| *y > 1.0).map(|y| (key, y, self.now + 4.0));
@@ -110,7 +143,7 @@ impl State {
                 continue;
             }
             self.forward.push((self.page.clone(), self.np_open));
-            self.leave_to(p, want_np);
+            self.leave_to(p, want_np, -1.0);
             break;
         }
     }
@@ -122,13 +155,13 @@ impl State {
                 continue;
             }
             self.history.push((self.page.clone(), self.np_open));
-            self.leave_to(p, want_np);
+            self.leave_to(p, want_np, 1.0);
             break;
         }
     }
 
     /// Switches to `(p, np)` during back/forward navigation without pushing to history.
-    fn leave_to(&mut self, p: Page, np: bool) {
+    fn leave_to(&mut self, p: Page, np: bool, dir: f32) {
         if self.page == Page::Search && p != Page::Search {
             self.remember_search();
         }
@@ -136,7 +169,12 @@ impl State {
         self.tmenu_open = false;
         self.close_volume();
         self.blur_edits();
-        if self.np_open != np {
+        let was_np = self.np_open;
+        let same = self.page == p;
+        if was_np != np {
+            if np {
+                self.save_current_scroll();
+            }
             crate::diag_log::event("ui", if np { "np open" } else { "np close" });
             self.log_mem(if np { "np:open" } else { "np:close" });
             self.np_open = np;
@@ -145,12 +183,14 @@ impl State {
             }
         }
         self.glide.active = false;
-        let same = self.page == p;
         if !same {
             self.keep_scroll(&p);
+        } else if was_np && !np {
+            self.restore_current_scroll();
         }
         self.page = p.clone();
         if !same {
+            self.kick_page_transition(dir);
             self.enter(p);
         }
     }

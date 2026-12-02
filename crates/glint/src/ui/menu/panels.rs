@@ -9,7 +9,7 @@ use crate::store::{BackdropLook, LyricLook, StageLook};
 use crate::theme as th;
 use crate::ui::{
     icons,
-    kit::{self, Hover as _, label},
+    kit::{self, GlowPress as _, Hover as _, label},
     np, settings,
 };
 
@@ -169,7 +169,7 @@ fn mini_switch(key: &str, on: bool, accent: rune::Color, name: &str, toggle: fn(
         .radius(h * 0.5)
         .fill(track)
         .cursor(Cursor::Pointer)
-        .press_scale(0.95)
+        .glow_press(h * 0.5)
         .on_press(toggle)
         .child(el().key(format!("{key}-knob")).absolute(x, 3.0).w(knob).h(knob).radius(knob * 0.5).fill(dot).motion(PICK_SPRING))
 }
@@ -179,15 +179,15 @@ fn inline_btn(key: &str, text: &str) -> El {
         .key(key.to_owned())
         .role("button")
         .label(text)
-        .h(24.0)
+        .h(26.0)
         .px(10.0)
-        .radius(6.5)
+        .radius(8.0)
         .center()
-        .fill(th::veil(0.07))
+        .fill(th::glass_fill())
+        .border(1.0, th::glass_border())
         .cursor(Cursor::Pointer)
-        .hov(th::veil(0.12))
-        .press(th::veil(0.16))
-        .press_scale(th::PRESS)
+        .hov(th::glass_hover())
+        .glow_press(8.0)
         .child(label(text.to_owned(), th::SMALL, th::text()))
 }
 
@@ -261,6 +261,11 @@ fn toggle_waveform(s: &mut State) {
     s.mark_settings_dirty();
 }
 
+fn set_player_style(s: &mut State, _: usize, v: usize) {
+    s.settings.stage.card = v == 1;
+    s.mark_settings_dirty();
+}
+
 fn look_text(s: &State) -> (El, f32) {
     let lang = s.lang;
     let mut rows = vec![look_row(
@@ -282,7 +287,12 @@ fn look_text(s: &State) -> (El, f32) {
 
 fn look_back(s: &State, pw: f32) -> (El, f32) {
     let lang = s.lang;
+    let style_names = [S::PlayerStyleClassic.get(lang), S::PlayerStyleCard.get(lang)];
     let mut rows = vec![
+        look_row(
+            S::PlayerStyle.get(lang),
+            picker("sl-style", PICK_W, &style_names, usize::from(s.settings.stage.card), Face::Word, 0, set_player_style),
+        ),
         look_row(
             S::Effects.get(lang),
             mini_switch("sl-0", s.settings.stage.effects > 0, s.pal().accent, S::Effects.get(lang), toggle_effects),
@@ -305,15 +315,15 @@ fn look_back(s: &State, pw: f32) -> (El, f32) {
                     .role("button")
                     .label(S::BdRemove.get(lang))
                     .help(S::BdRemove.get(lang))
-                    .w(24.0)
-                    .h(24.0)
-                    .radius(6.5)
+                    .w(26.0)
+                    .h(26.0)
+                    .radius(8.0)
                     .center()
-                    .fill(th::veil(0.07))
+                    .fill(th::glass_fill())
+                    .border(1.0, th::glass_border())
                     .cursor(Cursor::Pointer)
-                    .hov(th::veil(0.12))
-                    .press(th::veil(0.16))
-                    .press_scale(th::PRESS)
+                    .hov(th::glass_hover())
+                    .glow_press(8.0)
                     .on_press(|s: &mut State| s.drop_backdrop())
                     .child(icon(&icons::CLOSE, 12.0).color(th::text2())),
             )
@@ -361,12 +371,11 @@ pub(super) fn stage_entries(s: &State, pw: f32, win_h: f32) -> Vec<Entry> {
             .label(S::StageReset.get(lang))
             .h(24.0)
             .px(8.0)
-            .radius(6.0)
+            .radius(7.0)
             .center()
             .cursor(Cursor::Pointer)
-            .hov(th::veil(0.06))
-            .press(th::veil(0.11))
-            .press_scale(th::PRESS)
+            .hov(th::glass_hover())
+            .glow_press(7.0)
             .transition(Transition::none())
             .on_press(reset_look)
             .child(label(S::StageReset.get(lang).to_owned(), th::SMALL, th::text2()))

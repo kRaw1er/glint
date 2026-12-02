@@ -2,7 +2,7 @@
 
 use rune::{Align, Cursor, El, Icon, Tx, col, el, row};
 
-use super::{GROUP_R, ROW_PAD, app_mark, danger_btn, figure, found_mark, group, item, toggle};
+use super::{GROUP_R, ROW_PAD, app_mark, danger_btn, figure, found_mark, group, item, surface_border, surface_card, toggle};
 use crate::app::State;
 use crate::i18n::{Lang, S};
 use crate::theme::{self as th, veil};
@@ -76,14 +76,14 @@ pub(super) fn storage(s: &State) -> Vec<El> {
     let total = images + audio + metadata;
     let kinds = [(S::CacheImages, images), (S::CacheAudio, audio), (S::CacheMetadata, metadata)];
 
-    let mut bar = row().key("store-bar").w_full().h(8.0).radius(4.0).gap(2.0).fill(veil(0.07));
+    let mut bar = row().key("store-bar").w_full().h(10.0).radius(5.0).gap(2.0).fill(veil(0.06));
     if total > 0 {
         let nonzero: Vec<(usize, u64)> = kinds.iter().enumerate().filter(|(_, (_, b))| *b > 0).map(|(i, (_, b))| (i, *b)).collect();
         let last = nonzero.len().saturating_sub(1);
         for (pos, (i, bytes)) in nonzero.into_iter().enumerate() {
-            let l = if pos == 0 { 4.0 } else { 0.0 };
-            let r = if pos == last { 4.0 } else { 0.0 };
-            bar = bar.child(el().key(format!("store-bar-{i}")).h_full().min_w(4.0).grow(bytes as f32 / total as f32).corners([l, r, r, l]).fill(th::rgb(STORE_HUES[i])));
+            let l = if pos == 0 { 5.0 } else { 0.0 };
+            let r = if pos == last { 5.0 } else { 0.0 };
+            bar = bar.child(el().key(format!("store-bar-{i}")).h_full().min_w(5.0).grow(bytes as f32 / total as f32).corners([l, r, r, l]).fill(th::rgb(STORE_HUES[i])));
         }
     }
     let legend = row().w_full().gap(16.0).flex_wrap().children(kinds.iter().enumerate().map(|(i, (name, bytes))| {
@@ -106,11 +106,11 @@ pub(super) fn storage(s: &State) -> Vec<El> {
     let used = col()
         .key("store-used")
         .w_full()
-        .padding(16.0)
-        .gap(12.0)
+        .padding(18.0)
+        .gap(14.0)
         .radius(GROUP_R)
-        .fill(veil(0.028))
-        .border(1.0, veil(0.055))
+        .fill(surface_card())
+        .border(1.0, surface_border())
         .children(found_mark("store-used"))
         .child(
             row()
@@ -197,12 +197,12 @@ pub(super) fn about(s: &State, k: &rune_kit::Kit) -> Vec<El> {
         .key("set-about")
         .w_full()
         .px(ROW_PAD)
-        .py(14.0)
+        .py(16.0)
         .gap(14.0)
         .items_center()
-        .radius(GROUP_R)
-        .fill(veil(0.028))
-        .border(1.0, veil(0.055))
+        .radius(GROUP_R + 2.0)
+        .fill(surface_card())
+        .border(1.0, surface_border())
         .child(app_mark(48.0))
         .child(
             col()
@@ -227,7 +227,7 @@ pub(super) fn about(s: &State, k: &rune_kit::Kit) -> Vec<El> {
             .gap(8.0)
             .items_center()
             .child(figure(size(log_bytes, lang)))
-            .child(kit::btn_small("logs-open", S::OpenLogs.get(lang), Some(&icons::FOLDER)).on_press(|s: &mut State| s.open_logs_folder()))
+            .child(kit::btn_small("logs-open", S::OpenLogs.get(lang), Some(&icons::FOLDER)).on_press_tx(|s: &mut State, tx: &mut Tx| s.open_logs_folder(tx)))
             .children((log_bytes > 0).then(|| {
                 kit::btn_small("logs-clear", S::ClearShort.get(lang), Some(&icons::TRASH)).on_press(|s: &mut State| {
                     crate::diag_log::clear();

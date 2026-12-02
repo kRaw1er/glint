@@ -68,6 +68,8 @@ pub(super) struct Inner {
     pub(super) spicy_key: RwLock<Option<String>>,
     /// Cached Musixmatch desktop usertoken and expiry instant.
     pub(super) mxm_token: Mutex<Option<(String, std::time::Instant)>>,
+    /// Cooldown expiry for external lyrics providers that timed out or failed transport (e.g. without VPN).
+    pub(super) blocked_until: Mutex<HashMap<&'static str, std::time::Instant>>,
 }
 
 /// Cheap to clone; clones share the connection pool, the token and the language.
@@ -116,6 +118,7 @@ impl Client {
                 lrcred_seen: Mutex::new(HashMap::new()),
                 spicy_key: RwLock::new(spicy_key),
                 mxm_token: Mutex::new(None),
+                blocked_until: Mutex::new(HashMap::new()),
             }),
         })
     }

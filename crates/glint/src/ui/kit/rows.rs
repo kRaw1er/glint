@@ -7,7 +7,7 @@ use ym_api::Track;
 use super::controls::{ctl_radius, ibtn, ibtn_gop, quiet_halo, swap_glyph};
 use super::marquee::{marquee, marquee_hover, marquee_on, measure_room, room};
 use super::media::{artists_row_in_width, cover_placeholder, cover_sm};
-use super::{Hover as _, label};
+use super::{GlowPress as _, Hover as _, label};
 use crate::app::{DownloadState, FromName, Page, PlayingFrom, Source, State, TrackSort};
 use crate::fx;
 use crate::i18n::S;
@@ -248,16 +248,16 @@ fn like_button_with(s: &State, track: &Track, size: f32, glyph_px: f32, hearts: 
     if hover_only {
         glyph = glyph.gop(0.0, 1.0);
     }
-    let r = ctl_radius(size);
+    let r = if quiet { size * 0.5 } else { ctl_radius(size) };
     let mut b = row().key(format!("like-{}", track.id)).role("button").label(name).help(name).w(size).h(size).radius(r).cursor(Cursor::Pointer);
     b = if quiet {
-        b.hov_group().child(quiet_halo(glyph_px))
+        b.hov_group().child(quiet_halo(size))
     } else {
         // Put `.hov` on a leaf sibling so the button doesn't override the row's hover group for an
         // unliked heart.
-        b.press(veil(0.12)).child(el().key("hov").absolute(0.0, 0.0).w_full().h_full().radius(r).hov(veil(0.07)))
+        b.child(el().key("hov").absolute(0.0, 0.0).w_full().h_full().radius(r).hov(th::glass_hover()))
     };
-    let mut b = b.press_scale(th::PRESS).child(swap_glyph(format!("like-{}-{on}", track.id), glyph, size, glyph_px, s.burst_on && s.burst_track == track.id)).checked(on).on_press(
+    let mut b = b.glow_press(if quiet { size * 0.5 } else { r }).child(swap_glyph(format!("like-{}-{on}", track.id), glyph, size, glyph_px, s.burst_on && s.burst_track == track.id)).checked(on).on_press(
         move |s: &mut State| {
             let liking = !s.is_liked(&t.id);
             s.toggle_like(&t);

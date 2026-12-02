@@ -12,7 +12,7 @@ use crate::app::{CardMenu, Load, Page, PinnedItem, Popover, Source, State, Stati
 use crate::i18n::S;
 use crate::theme as th;
 use crate::ui::icons;
-use crate::ui::kit::{self, Hover as _, ListSrc, PAGE_MAX, PAGE_PAD, RAIL_W, ROW_H, label};
+use crate::ui::kit::{self, GlowPress as _, Hover as _, ListSrc, PAGE_MAX, PAGE_PAD, RAIL_W, ROW_H, label};
 
 pub(super) const CARD_GAP: f32 = 20.0;
 pub(super) const GRID_GAP: f32 = 16.0;
@@ -116,17 +116,17 @@ pub(super) fn row_arrows(s: &State, key: &str, n: usize, card: f32, w: f32) -> O
             .role("button")
             .label(name.get(s.lang))
             .help(name.get(s.lang))
-            .w(30.0)
-            .h(30.0)
-            .radius(15.0)
+            .w(32.0)
+            .h(32.0)
+            .radius(16.0)
             .center()
-            .fill(th::veil(if on { 0.06 } else { 0.035 }))
-            .border(1.0, th::veil(if on { 0.07 } else { 0.035 }))
-            .child(icon(ic, 15.0).color(if on { th::text() } else { th::text().alpha(0.24) }));
+            .fill(if on { th::glass_fill() } else { th::veil(0.03) })
+            .border(1.0, if on { th::glass_border() } else { th::veil(0.045) })
+            .child(icon(ic, 14.5).color(if on { th::text() } else { th::text().alpha(0.24) }));
         if !on {
             return b.disabled(true);
         }
-        b.cursor(Cursor::Pointer).hov(th::veil(0.12)).press(th::veil(0.16)).press_scale(th::PRESS).on_press_tx(move |_s: &mut State, tx: &mut Tx| {
+        b.cursor(Cursor::Pointer).hov(th::glass_hover()).glow_press(16.0).on_press_tx(move |_s: &mut State, tx: &mut Tx| {
             let [off, max, view] = row_at(&row_key).unwrap_or([0.0, f32::MAX, pitch]);
             let k = ((view + CARD_GAP) / pitch).floor().max(1.0);
             let to = (((off / pitch).round() + dir * k) * pitch).clamp(0.0, max);
@@ -241,17 +241,19 @@ fn card_circle_btn(key: String, ic: &'static rune::Icon, color: rune::Color, tip
         .radius(r)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(0.92)
-        .child(el().absolute(0.0, 0.0).w_full().h_full().radius(r).fill(th::rgba(0x000000, 0.64)).hov(th::rgba(0x000000, 0.82)).gop(0.0, 1.0))
+        .child(el().absolute(0.0, 0.0).w_full().h_full().radius(r).fill(th::rgba(0x0b0c10, 0.68)).border(1.0, th::rgba(0xffffff, 0.16)).hov(th::rgba(0x0b0c10, 0.84)).gop(0.0, 1.0))
+        .glow_press(r)
         .child(icon(ic, glyph).color(color).gop(0.0, 1.0))
 }
 
 fn media_card(s: &State, spec: CardSpec<'_>, play: OnPlay, on: impl Fn(&mut State) + 'static) -> El {
     let CardSpec { key, tpl, title, text, size, round, load_art, overlay } = spec;
     let lang = s.lang;
-    let radius = if round { size * 0.5 } else { CARD_R };
-    let cover_el = if load_art { kit::cover(s, tpl, size, radius) } else { kit::cover_placeholder(size, radius) };
-    let mut art = el().w(size).h(size).radius(radius).child(cover_el);
+    let pad = 8.0;
+    let inner = (size - 2.0 * pad).max(80.0);
+    let radius = if round { inner * 0.5 } else { CARD_R };
+    let cover_el = if load_art { kit::cover(s, tpl, inner, radius) } else { kit::cover_placeholder(inner, radius) };
+    let mut art = el().w(inner).h(inner).radius(radius).child(cover_el);
     art = art.child(el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::rgba(0x000000, 0.28)).gop(0.0, 1.0));
     if let Some(ov) = overlay {
         let pinned = s.is_page_pinned(&ov.page);
@@ -264,7 +266,7 @@ fn media_card(s: &State, spec: CardSpec<'_>, play: OnPlay, on: impl Fn(&mut Stat
             34.0,
             16.0,
         )
-        .absolute(size - 42.0, 8.0)
+        .absolute(inner - 42.0, 8.0)
         .on_press(move |s: &mut State| s.toggle_pin_item(pin_item.clone()));
         art = art.child(pin_btn);
 
@@ -280,7 +282,6 @@ fn media_card(s: &State, spec: CardSpec<'_>, play: OnPlay, on: impl Fn(&mut Stat
                     .label(play_tip)
                     .help(play_tip)
                     .cursor(Cursor::Pointer)
-                    .press_scale(0.92)
                     .on_press(move |s: &mut State| {
                         if s.queue_from(&page_play) {
                             s.toggle_pause();
@@ -288,13 +289,14 @@ fn media_card(s: &State, spec: CardSpec<'_>, play: OnPlay, on: impl Fn(&mut Stat
                             play(s);
                         }
                     })
-                    .absolute(8.0, size - 50.0)
+                    .absolute(8.0, inner - 50.0)
                     .w(42.0)
                     .h(42.0)
                     .radius(21.0)
                     .center()
                     .child(el().absolute(0.0, 0.0).w_full().h_full().radius(21.0).fill(th::rgb(0xededed)).hov(th::rgb(0xffffff)).gop(0.0, 1.0))
-                    .child(icon(play_ic, 18.0).color(th::rgb(0x0a0a0a)).gop(0.0, 1.0)),
+                    .child(icon(play_ic, 18.0).color(th::rgb(0x0a0a0a)).gop(0.0, 1.0))
+                    .glow_press_solid(21.0),
             );
         }
 
@@ -302,9 +304,9 @@ fn media_card(s: &State, spec: CardSpec<'_>, play: OnPlay, on: impl Fn(&mut Stat
         let more_key = format!("{key}-more");
         let more_anchor = more_key.clone();
         let card_menu = CardMenu { page: ov.page, title: ov.title, cover: ov.cover, like_key: ov.like_key.clone(), link: ov.link, station: ov.station };
-        let more_x = if has_like { size - 82.0 } else { size - 42.0 };
+        let more_x = if has_like { inner - 82.0 } else { inner - 42.0 };
         let more_btn = card_circle_btn(more_key, &icons::MORE, th::rgb(0xffffff), S::More.get(lang), 34.0, 17.0)
-            .absolute(more_x, size - 44.0)
+            .absolute(more_x, inner - 44.0)
             .on_press(move |s: &mut State| s.open_popover(Popover::Card { item: card_menu.clone(), anchor: more_anchor.clone() }));
         art = art.child(more_btn);
 
@@ -314,7 +316,7 @@ fn media_card(s: &State, spec: CardSpec<'_>, play: OnPlay, on: impl Fn(&mut Stat
             let heart_ic = if liked { &icons::HEART_FILL } else { &icons::HEART };
             let heart_tip = if liked { S::RemoveFromCollection.get(lang) } else { S::AddToCollection.get(lang) };
             let heart_btn = card_circle_btn(format!("{key}-like"), heart_ic, heart_col, heart_tip, 34.0, 16.0)
-                .absolute(size - 42.0, size - 44.0)
+                .absolute(inner - 42.0, inner - 44.0)
                 .on_press(move |s: &mut State| s.toggle_item_like(&like_key));
             art = art.child(heart_btn);
         }
@@ -326,56 +328,60 @@ fn media_card(s: &State, spec: CardSpec<'_>, play: OnPlay, on: impl Fn(&mut Stat
                 .label(S::Play.get(lang))
                 .help(S::Play.get(lang))
                 .cursor(Cursor::Pointer)
-                .press_scale(0.92)
                 .on_press(play)
-                .absolute(8.0, size - 50.0)
+                .absolute(8.0, inner - 50.0)
                 .w(42.0)
                 .h(42.0)
                 .radius(21.0)
                 .center()
                 .child(el().absolute(0.0, 0.0).w_full().h_full().radius(21.0).fill(th::rgb(0xededed)).hov(th::rgb(0xffffff)).gop(0.0, 1.0))
-                .child(icon(&icons::PLAY, 18.0).color(th::rgb(0x0a0a0a)).gop(0.0, 1.0)),
+                .child(icon(&icons::PLAY, 18.0).color(th::rgb(0x0a0a0a)).gop(0.0, 1.0))
+                .glow_press_solid(21.0),
         );
     }
     let reduce = s.settings.reduce_motion;
     let moving = kit::marquee_on(s, &key);
     let badge_w = if text.explicit && !round { 21.0 } else { 0.0 };
-    let title_room = (size - badge_w).max(32.0);
+    let title_room = (inner - badge_w).max(32.0);
     let name_w = rune::text::measure(&title, &[], th::CARD_NAME, None).0.ceil();
     let name = title.clone();
-    let mut lines = col().w(size).min_w(0.0).gap(1.0);
+    let mut lines = col().w(inner).min_w(0.0).gap(1.0);
     if round {
         lines = lines.items_center();
     }
     let title_el = kit::marquee(format!("{key}-name"), title_room, name_w, moving, reduce, move || label(name.clone(), th::CARD_NAME, th::text()));
     if text.explicit && !round {
-        lines = lines.child(row().w(size).min_w(0.0).gap(6.0).items_center().justify_between().child(title_el).child(kit::explicit_badge(s)));
+        lines = lines.child(row().w(inner).min_w(0.0).gap(6.0).items_center().justify_between().child(title_el).child(kit::explicit_badge(s)));
     } else {
         lines = lines.child(title_el);
     }
     if !text.artists.is_empty() {
-        lines = lines.child(kit::artists_row_in_width(s, &text.artists, th::CARD_BY, false, &format!("{key}-ar"), th::text2(), size, moving));
+        lines = lines.child(kit::artists_row_in_width(s, &text.artists, th::CARD_BY, false, &format!("{key}-ar"), th::text2(), inner, moving));
     } else if !text.by.is_empty() {
-        lines = lines.child(label(text.by, th::CARD_BY, th::text2()).truncate().max_w(size).min_w(0.0));
+        lines = lines.child(label(text.by, th::CARD_BY, th::text2()).truncate().max_w(inner).min_w(0.0));
     }
     if !text.facts.is_empty() {
-        lines = lines.child(label(text.facts, th::TIME, th::text3()).truncate().max_w(size).min_w(0.0).mt(2.0));
+        lines = lines.child(label(text.facts, th::TIME, th::text3()).truncate().max_w(inner).min_w(0.0).mt(2.0));
     }
     let mut card = col()
         .key(key.clone())
         .role("button")
         .label(title)
         .w(size)
+        .px(pad)
+        .pt(pad)
+        .pb(10.0)
         .gap(10.0)
+        .radius(16.0)
         .cursor(Cursor::Pointer)
         .hov_group()
-        .press_scale(0.98)
+        .hov(th::veil(if th::light() { 0.045 } else { 0.055 }))
         .on_hover_change(kit::marquee_hover(key))
         .on_press(on);
     if round {
         card = card.items_center();
     }
-    card.child(art).child(lines)
+    card.child(art).child(lines).glow_press(16.0)
 }
 
 pub(super) fn facts_line(parts: impl IntoIterator<Item = String>) -> String {

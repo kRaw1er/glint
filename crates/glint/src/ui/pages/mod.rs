@@ -11,7 +11,6 @@ use rune::El;
 
 use crate::app::{Page, State};
 
-pub(crate) use detail::HEAD_COVER_R;
 pub use garden::bug_spots;
 pub use shared::wave_title;
 

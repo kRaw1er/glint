@@ -148,6 +148,8 @@ pub struct Player {
     pub next_loading: Option<u64>,
     pub source: Source,
     pub wave_fetching: bool,
+    /// True when the user clicked Next at the end of a Wave queue and is waiting for the next batch.
+    pub wave_advance_pending: bool,
     /// Incremented on every wave start so stale batches from replaced waves are ignored.
     pub wave_gen: u64,
     pub sim_started: bool,
@@ -160,6 +162,12 @@ pub struct Player {
     pub current_audio: Option<crate::net::StreamQuality>,
     /// Format and bitrate of the prefetched next track (`next`).
     pub next_audio: Option<crate::net::StreamQuality>,
+    /// Backing audio stream for the current track (polled for buffered progress).
+    pub stream_data: Option<ym_audio::AudioData>,
+    /// Backing audio stream for the prefetched next track.
+    pub next_stream_data: Option<ym_audio::AudioData>,
+    /// Fraction of the current track's audio buffered so far (`0.0..=1.0`).
+    pub buffered_frac: f32,
 }
 
 #[derive(Default)]
@@ -325,6 +333,21 @@ pub enum Sheet {
     Track(Box<Track>),
     /// The open album, playlist or artist (`State::detail`).
     Page,
+}
+
+/// Active boundless click-glow ripple mounted directly inside the pressed button.
+#[derive(Clone, Debug)]
+pub struct ClickRipple {
+    pub id: u64,
+    /// Element key (`El::key_ref`) so the ripple follows the button's position, clip, opacity,
+    /// and unmounts automatically when the button leaves the view.
+    pub key: String,
+    /// Normalized click origin `[0..1, 0..1]` inside the button.
+    pub origin: [f32; 2],
+    /// App clock (`State::now`) when the press started.
+    pub born: f64,
+    /// True on solid high-contrast buttons (e.g. primary white button in dark mode).
+    pub solid: bool,
 }
 
 /// Active track row drag-and-drop reorder state.

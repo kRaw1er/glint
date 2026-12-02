@@ -4,7 +4,7 @@ use rune::{Align, Color, Cursor, El, Tx, col, el, row};
 use ym_api::Track;
 
 use super::icons;
-use super::kit::{self, Hover as _, label};
+use super::kit::{self, GlowPress as _, Hover as _, label};
 use super::links::{link_badge, link_pill};
 use crate::app::{Load, Page, Sheet, State};
 use crate::i18n::S;
@@ -65,10 +65,10 @@ fn lead_row(key: &str, pic: El, title: String, sub: Option<String>, out: bool, w
         .items_center()
         .radius(16.0)
         .cursor(Cursor::Pointer)
-        .fill(th::veil(0.045))
-        .hov(th::veil(0.08))
-        .press(th::veil(0.11))
-        .press_scale(th::PRESS)
+        .fill(th::glass_fill())
+        .border(1.0, th::glass_border())
+        .hov(th::glass_hover())
+        .glow_press(16.0)
         .hov_group()
         .child(pic)
         .child(words)
@@ -204,17 +204,20 @@ fn similar(s: &State, width: f32) -> Option<El> {
                 .role("link")
                 .label(artist.name.as_str())
                 .w(cell)
-                .h(SIM_H)
-                .pt(2.0)
+                .h(SIM_H + 10.0)
+                .px(6.0)
+                .pt(8.0)
+                .pb(8.0)
                 .gap(10.0)
                 .items_center()
-                .radius(12.0)
+                .radius(14.0)
                 .cursor(Cursor::Pointer)
+                .hov(th::glass_hover())
                 .hov_group()
-                .press_scale(th::PRESS)
                 .on_press(move |s: &mut State| go_to(s, Page::Artist(id.clone())))
                 .child(kit::cover(s, artist.cover_template(), SIM_PIC, SIM_PIC * 0.5))
-                .child(label(artist.name.clone(), th::SMALL, th::text2()).gcol(th::text()).wrap().max_lines(2).align(Align::Center).w(cell - 6.0)),
+                .child(label(artist.name.clone(), th::SMALL, th::text2()).gcol(th::text()).wrap().max_lines(2).align(Align::Center).w((cell - 16.0).max(40.0)))
+                .glow_press(14.0),
         );
     }
     Some(section("sheet-similar-sec", S::SimilarArtists.get(s.lang), grid))

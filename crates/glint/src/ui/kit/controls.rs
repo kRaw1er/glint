@@ -2,21 +2,22 @@
 
 use rune::{Color, Cursor, El, Icon, Transition, el, icon, row, text};
 
-use super::{Hover as _, caps, label};
+use super::{GlowPress as _, Hover as _, caps, label};
 use crate::app::State;
 use crate::i18n::{Lang, S};
 use crate::theme::{self as th, veil};
 use crate::ui::{icons, np_icons};
 
-pub const BTN_H: f32 = 36.0;
-pub const FIELD_R: f32 = 10.0;
-pub const MENU_ROW: f32 = 29.0;
-const MENU_GLYPH: f32 = 15.0;
+pub const BTN_H: f32 = 38.0;
+pub const FIELD_R: f32 = 12.0;
+pub const MENU_ROW: f32 = 36.0;
+const MENU_GLYPH: f32 = 16.0;
+const SEG_H: f32 = BTN_H - 6.0;
 const TAB_SPRING: rune::Spring = rune::Spring::new(0.26, 0.08);
 const TAB_PILL_H: f32 = 28.0;
 
 pub fn ctl_radius(h: f32) -> f32 {
-    (h * 0.28).round().clamp(6.0, 12.0)
+    (h * 0.30).round().clamp(7.0, 12.0)
 }
 
 pub fn ibtn(key: impl Into<String>, ic: &'static Icon, glyph: f32, size: f32, color: Color, name: &str) -> El {
@@ -41,22 +42,20 @@ fn ibtn_with(key: impl Into<String>, ic: &'static Icon, glyph: f32, size: f32, c
         .radius(r)
         .center()
         .cursor(Cursor::Pointer)
-        .press(veil(0.12))
-        .press_scale(th::PRESS);
+        .glow_press(r);
     if hover_only {
         g = g.gop(0.0, 1.0);
         // Put `.hov` on a leaf sibling so the button doesn't become a hover group owner and hide
         // the row's hover from the glyph.
-        b = b.child(el().key("hov").absolute(0.0, 0.0).w_full().h_full().radius(r).hov(veil(0.07)));
+        b = b.child(el().key("hov").absolute(0.0, 0.0).w_full().h_full().radius(r).hov(th::glass_hover()));
     } else {
-        b = b.hov(veil(0.07));
+        b = b.hov(th::glass_hover());
     }
     b.child(g)
 }
 
-pub(super) fn quiet_halo(glyph: f32) -> El {
-    let d = ((glyph + 14.0) * 0.5).round() * 2.0;
-    el().absolute(0.0, 0.0).w_full().h_full().center().child(el().w(d).h(d).radius(d * 0.5).fill(veil(0.08)).gop(0.0, 1.0))
+pub(super) fn quiet_halo(size: f32) -> El {
+    el().absolute(0.0, 0.0).w(size).h(size).radius(size * 0.5).fill(th::glass_hover()).gop(0.0, 1.0)
 }
 
 pub fn quiet_btn(key: impl Into<String>, ic: &'static Icon, glyph: f32, size: f32, color: Color, name: &str) -> El {
@@ -67,11 +66,12 @@ pub fn quiet_btn(key: impl Into<String>, ic: &'static Icon, glyph: f32, size: f3
         .help(name)
         .w(size)
         .h(size)
+        .radius(size * 0.5)
         .center()
         .cursor(Cursor::Pointer)
         .hov_group()
-        .press_scale(th::PRESS)
-        .child(quiet_halo(glyph))
+        .glow_press(size * 0.5)
+        .child(quiet_halo(size))
         .child(icon(ic, glyph).color(color).gcol(th::text()))
 }
 
@@ -92,39 +92,55 @@ pub fn skip_btn(s: &State, forward: bool, key: &str, ic: &'static Icon, glyph: f
     quiet_btn(key.to_owned(), ic, glyph, size, color, name).on_press(move |s: &mut State| if forward { s.next() } else { s.prev() })
 }
 
-pub fn swap_glyph(key: String, g: El, box_size: f32, glyph_size: f32, pops: bool) -> El {
-    let pop = rune::SpringPair::new(rune::Spring::new(0.34, 0.3), rune::Spring::new(0.1, 0.0));
-    let enter = if pops { Transition::scale(0.6).allow_small_scale().combined(Transition::opacity()) } else { Transition::opacity() };
-    let off = (box_size - glyph_size) * 0.5;
-    g.key(key).absolute(off, off).animated_changes().transition(Transition::asymmetric(enter, Transition::opacity()).springs(pop))
+pub fn swap_glyph(key: String, g: El, box_size: f32, _glyph_size: f32, pops: bool) -> El {
+    let pop = rune::SpringPair::new(rune::Spring::new(0.28, 0.25), rune::Spring::new(0.10, 0.0));
+    let trans = if pops {
+        Transition::asymmetric(Transition::scale(0.72).allow_small_scale().combined(Transition::opacity()), Transition::opacity()).springs(pop)
+    } else {
+        Transition::none()
+    };
+    row().key(key).absolute(0.0, 0.0).w(box_size).h(box_size).center().transition(trans).child(g)
 }
 
 pub fn np_play_btn(s: &State, size: f32, glyph: f32) -> El {
-    play_btn_with(s, size, glyph, &np_icons::PLAY, &np_icons::PAUSE, "np-play", true)
+    play_btn_with(s, size, glyph, &np_icons::PLAY, &np_icons::PAUSE, "np-play", false, true)
+}
+
+pub fn np_play_btn_quiet(s: &State, size: f32, glyph: f32) -> El {
+    play_btn_with(s, size, glyph, &np_icons::PLAY, &np_icons::PAUSE, "np-play", true, false)
 }
 
 pub fn bar_play_btn(s: &State, size: f32, glyph: f32) -> El {
-    play_btn_with(s, size, glyph, &np_icons::PLAY, &np_icons::PAUSE, "play", true)
+    play_btn_with(s, size, glyph, &np_icons::PLAY, &np_icons::PAUSE, "play", false, true)
 }
 
-fn play_btn_with(s: &State, size: f32, glyph: f32, play: &'static Icon, pause: &'static Icon, key: &str, quiet: bool) -> El {
+#[expect(clippy::too_many_arguments, reason = "shared builder for Now Playing obsidian glass button and compact bar play button")]
+fn play_btn_with(s: &State, size: f32, glyph: f32, play: &'static Icon, pause: &'static Icon, key: &str, quiet: bool, obsidian: bool) -> El {
     let (g, glyph_side, state) = if s.player.loading {
-        let side = glyph * 0.8;
+        let side = ((glyph * 0.8).round() * 0.5).round() * 2.0;
         (super::spin(icon(&icons::SPINNER, side).color(th::text())), side, "load")
     } else if s.player.playing {
         (icon(pause, glyph).color(th::text()), glyph, "pause")
     } else {
         (icon(play, glyph).color(th::text()), glyph, "play")
     };
-    let g = swap_glyph(format!("{key}-{}-{state}", size as u32), g, size, glyph_side, true);
+    let g = swap_glyph(format!("{key}-{}-{state}", size as u32), g, size, glyph_side, false);
     let label_str = if s.player.playing { S::Pause.get(s.lang) } else { S::Play.get(s.lang) };
     let b = row().key(format!("{key}-{}", size as u32)).role("button").label(label_str).help(label_str).w(size).h(size).radius(size * 0.5).center().cursor(Cursor::Pointer);
-    let b = if quiet { b.hov_group().child(quiet_halo(glyph)) } else { b.hov(veil(0.08)).press(veil(0.14)) };
-    b.press_scale(th::PRESS).on_press(|s: &mut State| s.toggle_pause()).child(g)
+    let b = if obsidian {
+        let fill = if th::light() { th::rgba(0x14151a, 0.10) } else { th::rgba(0xffffff, 0.15) };
+        let hov = if th::light() { th::rgba(0x14151a, 0.17) } else { th::rgba(0xffffff, 0.24) };
+        b.fill(fill).hov(hov)
+    } else if quiet {
+        b.hov_group().child(quiet_halo(size))
+    } else {
+        b.hov(th::glass_hover())
+    };
+    b.on_press(|s: &mut State| s.toggle_pause()).child(g).glow_press(size * 0.5)
 }
 
 pub fn field_surface(base: El) -> El {
-    base.radius(FIELD_R).fill(veil(0.04)).border(1.0, veil(0.09)).hov(veil(0.02))
+    base.radius(FIELD_R).fill(th::glass_fill()).border(1.0, th::glass_border()).hov(th::glass_hover())
 }
 
 /// A search box: the same surface and corners as the buttons beside it, a magnifier, the input,
@@ -153,6 +169,7 @@ pub fn search_clear(key: impl Into<String>, lang: Lang) -> El {
 
 /// A square button on the same surface as a search field, for the controls next to one.
 pub fn field_icon_btn(key: impl Into<String>, ic: &'static Icon, name: &str) -> El {
+    let r = ctl_radius(BTN_H);
     field_surface(row())
         .key(key)
         .role("button")
@@ -160,11 +177,10 @@ pub fn field_icon_btn(key: impl Into<String>, ic: &'static Icon, name: &str) -> 
         .help(name)
         .w(BTN_H)
         .h(BTN_H)
-        .radius(ctl_radius(BTN_H))
+        .radius(r)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
-        .press(veil(0.10))
+        .glow_press(r)
         .child(icon(ic, 18.0).color(th::text()))
 }
 
@@ -176,14 +192,49 @@ pub enum Weight {
 
 fn surface_pill(base: El, weight: Weight, w: f32, h: f32) -> El {
     let radius = ctl_radius(h);
-    let b = base.w(w).h(h).radius(radius).cursor(Cursor::Pointer).press_scale(th::PRESS).hov_group();
-    let (fill, edge, lift) = match weight {
-        Weight::Solid => (th::solid(), None, th::on_solid().alpha(0.10)),
-        Weight::Soft => (veil(0.05), Some(veil(0.08)), veil(0.05)),
-    };
-    let plate = el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(fill);
-    let edge_plate = edge.map(|color| el().absolute(0.0, 0.0).w_full().h_full().radius(radius).border(1.0, color));
-    b.child(plate).children(edge_plate).child(el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(lift).gop(0.0, 1.0))
+    let light = th::light();
+    let b = base.w(w).h(h).radius(radius).cursor(Cursor::Pointer).hov_group();
+    match weight {
+        Weight::Solid => {
+            let rim = if light { th::rgba(0x000000, 0.14) } else { th::rgba(0xffffff, 0.28) };
+            let plate = if light {
+                el().absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(radius)
+                    .linear_gradient(std::f32::consts::PI, [(0.0, th::rgb(0x23252e)), (1.0, th::rgb(0x13141a))])
+                    .border(1.0, rim)
+            } else {
+                el().absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(radius)
+                    .linear_gradient(std::f32::consts::PI, [(0.0, th::rgb(0xffffff)), (1.0, th::rgb(0xe8eaf1))])
+                    .border(1.0, rim)
+            };
+            let lift = el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::on_solid().alpha(0.08)).gop(0.0, 1.0);
+            b.shadow(4.0, 14.0, th::rgba(0x000000, if light { 0.14 } else { 0.26 })).child(plate).child(lift).glow_press_solid(radius)
+        }
+        Weight::Soft => {
+            let plate = if light {
+                el().absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(radius)
+                    .linear_gradient(std::f32::consts::PI, [(0.0, th::rgba(0xffffff, 0.86)), (1.0, th::rgba(0xf0f1f6, 0.68))])
+                    .border(1.0, th::rgba(0x1c1c1b, 0.10))
+            } else {
+                el().absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(radius)
+                    .linear_gradient(std::f32::consts::PI, [(0.0, th::rgba(0x1f1f22, 0.78)), (1.0, th::rgba(0x141416, 0.74))])
+                    .border(1.0, th::rgba(0xffffff, 0.13))
+            };
+            let lift = el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::glass_hover()).gop(0.0, 1.0);
+            b.child(plate).child(lift).glow_press(radius)
+        }
+    }
 }
 
 fn ink_on(weight: Weight) -> Color {
@@ -264,52 +315,59 @@ pub fn btn_select(key: impl Into<String>, current: &str, w: f32, open: bool) -> 
         .child(super::chevron(15.0, open, th::text3()).gcol(th::text2()).motion(th::FLIGHT))
 }
 
-/// Buttons that belong together, joined into one: a shared surface, as tall as a button, with a
-/// thin line between each two. Each part is one of the `seg_*` buttons below.
+/// Buttons that belong together, joined into one rounded-rectangle glass bar with subtle dividers.
 pub fn button_group(key: impl Into<String>, parts: Vec<El>) -> El {
     let r = ctl_radius(BTN_H);
-    let n = parts.len();
-    let mut g = row().key(key).h(BTN_H).radius(r).fill(veil(0.05)).border(1.0, veil(0.08)).items_center();
+    let light = th::light();
+    let inner_r = ctl_radius(SEG_H);
+    let mut g = row()
+        .key(key)
+        .h(BTN_H)
+        .px(3.0)
+        .gap(2.0)
+        .radius(r)
+        .fill(if light { th::rgba(0xffffff, 0.74) } else { th::rgba(0x131315, 0.74) })
+        .border(1.0, if light { th::rgba(0x1c1c1b, 0.10) } else { th::rgba(0xffffff, 0.13) })
+        .shadow(4.0, 14.0, th::rgba(0x000000, if light { 0.08 } else { 0.24 }))
+        .items_center();
     for (i, part) in parts.into_iter().enumerate() {
         if i > 0 {
-            g = g.child(el().w(1.0).h(BTN_H * 0.5).fill(veil(0.10)));
+            g = g.child(el().w(1.0).h(18.0).mx(1.0).fill(veil(0.09)));
         }
-        let (first, last) = (i == 0, i + 1 == n);
-        // The parts light up on hover; at the group's ends they follow its rounded corners.
-        let corners = [if first { r } else { 0.0 }, if last { r } else { 0.0 }, if last { r } else { 0.0 }, if first { r } else { 0.0 }];
-        g = g.child(part.corners(corners));
+        g = g.child(part.radius(inner_r).glow_press(inner_r));
     }
     g
 }
 
 /// A part of a `button_group` with only an icon.
 pub fn seg_icon(key: impl Into<String>, ic: &'static Icon, name: &str) -> El {
-    seg(row().key(key).role("button").label(name).help(name).w(BTN_H).center()).child(icon(ic, 18.0).color(th::text()))
+    seg(row().key(key).role("button").label(name).help(name).w(34.0).center()).child(icon(ic, 17.5).color(th::text()))
 }
 
 /// A part of a `button_group` with words, and an icon before them.
 pub fn seg_button(key: impl Into<String>, name: &str, ic: Option<&'static Icon>) -> El {
-    let mut b = seg(row().key(key).role("button").label(name).gap(8.0).items_center());
-    b = if ic.is_some() { b.pl(12.0).pr(14.0) } else { b.px(14.0) };
+    let mut b = seg(row().key(key).role("button").label(name).gap(7.0).items_center());
+    b = if ic.is_some() { b.pl(11.0).pr(13.0) } else { b.px(13.0) };
     if let Some(i) = ic {
         b = b.child(icon(i, 15.0).color(th::text()));
     }
     b.child(text(name.to_owned()).font(th::BTN).color(th::text()))
 }
 
-/// What every part of a group shares: its height, the pointer, and a light on hover and press.
+/// What every part of a group shares: pill height inside the capsule, pointer, and soft hover.
 fn seg(base: El) -> El {
-    base.h(BTN_H).cursor(Cursor::Pointer).hov(veil(0.05)).press(veil(0.09)).hov_group()
+    base.h(SEG_H).cursor(Cursor::Pointer).hov(th::glass_hover()).hov_group()
 }
 
 /// The sort button as a part of a `button_group`: the icon, and the order once it isn't the
 /// original one.
 pub fn seg_sort(key: &str, s: &State, now: Option<&str>, open: bool) -> El {
     let name = S::SortBy.get(s.lang);
-    let mut b = seg(row().key(key.to_owned()).role("button").label(name).help(name).checked(open).w(sort_button_w(now)).gap(SORT_GAP).center())
+    let w = if now.is_some() { sort_button_w(now) } else { 34.0 };
+    let mut b = seg(row().key(key.to_owned()).role("button").label(name).help(name).checked(open).w(w).gap(SORT_GAP).center())
         .child(icon(&icons::SORT, SORT_GLYPH).color(if now.is_some() || open { th::text() } else { th::text2() }).gcol(th::text()));
     if open {
-        b = b.fill(veil(0.09));
+        b = b.fill(veil(0.11));
     }
     if let Some(n) = now {
         b = b.child(label(n.to_owned(), th::BODY_M, th::text2()).gcol(th::text()));
@@ -317,17 +375,18 @@ pub fn seg_sort(key: &str, s: &State, now: Option<&str>, open: bool) -> El {
     b
 }
 
-/// Compact 30pt round sort pill matching horizontal carousel arrows (`row_arrows`).
+/// Compact 32pt round liquid-glass sort pill matching horizontal carousel arrows (`row_arrows`).
 pub fn sort_button_sm(key: &str, s: &State, now: Option<&str>, open: bool) -> El {
-    const H: f32 = 30.0;
+    const H: f32 = 32.0;
     const GLYPH: f32 = 15.0;
-    const GAP: f32 = 5.0;
-    const PAD: f32 = 10.0;
+    const GAP: f32 = 6.0;
+    const PAD: f32 = 11.0;
     let name = S::SortBy.get(s.lang);
     let w = match now {
         None => H,
         Some(n) => PAD * 2.0 + GLYPH + GAP + text::measure(n, &[], th::SMALL, None).0.ceil(),
     };
+    let r = ctl_radius(H);
     let mut b = row()
         .key(key.to_owned())
         .role("button")
@@ -337,14 +396,13 @@ pub fn sort_button_sm(key: &str, s: &State, now: Option<&str>, open: bool) -> El
         .w(w)
         .h(H)
         .gap(GAP)
-        .radius(H * 0.5)
+        .radius(r)
         .center()
-        .fill(veil(if open { 0.12 } else { 0.06 }))
-        .border(1.0, veil(if open { 0.14 } else { 0.07 }))
+        .fill(if open { veil(0.13) } else { th::glass_fill() })
+        .border(1.0, if open { veil(0.18) } else { th::glass_border() })
         .cursor(Cursor::Pointer)
-        .hov(veil(0.12))
-        .press(veil(0.16))
-        .press_scale(th::PRESS)
+        .hov(th::glass_hover())
+        .glow_press(r)
         .hov_group()
         .child(icon(&icons::SORT, GLYPH).color(if now.is_some() || open { th::text() } else { th::text2() }).gcol(th::text()));
     if let Some(n) = now {
@@ -355,6 +413,7 @@ pub fn sort_button_sm(key: &str, s: &State, now: Option<&str>, open: bool) -> El
 
 pub fn sort_button(key: &str, s: &State, now: Option<&str>, open: bool) -> El {
     let name = S::SortBy.get(s.lang);
+    let r = ctl_radius(BTN_H);
     let mut b = field_surface(row())
         .key(key.to_owned())
         .role("button")
@@ -364,14 +423,14 @@ pub fn sort_button(key: &str, s: &State, now: Option<&str>, open: bool) -> El {
         .w(sort_button_w(now))
         .h(BTN_H)
         .gap(SORT_GAP)
-        .radius(ctl_radius(BTN_H))
+        .radius(r)
         .center()
         .cursor(Cursor::Pointer)
-        .press(veil(0.10))
+        .glow_press(r)
         .hov_group()
         .child(icon(&icons::SORT, SORT_GLYPH).color(if now.is_some() || open { th::text() } else { th::text2() }).gcol(th::text()));
     if open {
-        b = b.fill(veil(0.09));
+        b = b.fill(veil(0.11));
     }
     if let Some(n) = now {
         b = b.child(label(n.to_owned(), th::BODY_M, th::text2()).gcol(th::text()));
@@ -397,17 +456,17 @@ pub fn more_link(key: impl Into<String>, name: &str) -> El {
         .role("link")
         .label(name)
         .h(30.0)
-        .pl(10.0)
-        .pr(6.0)
+        .pl(11.0)
+        .pr(7.0)
         .gap(2.0)
-        .radius(8.0)
+        .radius(15.0)
         .items_center()
         .cursor(Cursor::Pointer)
-        .hov(veil(0.06))
-        .press(veil(0.10))
+        .hov(th::glass_hover())
+        .glow_press(15.0)
         .hov_group()
         .child(label(name.to_owned(), th::BODY_M, th::text2()).gcol(th::text()))
-        .child(icon(&icons::CHEVRON_RIGHT, 16.0).color(th::text3()).gcol(th::text2()))
+        .child(icon(&icons::CHEVRON_RIGHT, 15.0).color(th::text3()).gcol(th::text2()))
 }
 
 pub fn plus_badge(lang: Lang) -> El {
@@ -420,14 +479,13 @@ pub fn plus_badge(lang: Lang) -> El {
         .radius(10.0)
         .items_center()
         .linear_gradient(0.35, [(0.0, th::rgb(0x8a6bff)), (0.38, th::rgb(0x4cb8ff)), (0.70, th::rgb(0x27d6a8)), (1.0, th::rgb(0xff5c9a))])
-        .border(1.0, th::rgba(0xffffff, 0.22))
+        .border(1.0, th::rgba(0xffffff, 0.24))
         .child(icon(&icons::SPARKLE, 12.0).color(th::rgb(0xffffff)))
         .child(caps(S::Plus.get(lang), th::rgb(0xffffff)))
 }
 
 pub fn tab_body(key: impl Into<String>, body: El) -> El {
-    let springs = rune::SpringPair::new(rune::Spring::new(0.18, 0.0), rune::Spring::new(0.06, 0.0));
-    el().key(key).w_full().transition(Transition::asymmetric(Transition::offset(0.0, 5.0), Transition::none()).springs(springs)).child(body)
+    el().key(key).w_full().transition(Transition::none()).child(body)
 }
 
 pub fn tab_pill_w(name: &str, count: Option<usize>) -> f32 {
@@ -449,11 +507,11 @@ pub fn tab_pill_with_w(key: impl Into<String>, name: &str, count: Option<usize>,
         .h(TAB_PILL_H)
         .px(12.0)
         .gap(6.0)
-        .radius(7.0)
+        .radius(8.0)
         .items_center()
         .cursor(Cursor::Pointer)
-        .hov(veil(if on { 0.0 } else { 0.05 }))
-        .press_scale(0.97)
+        .hov(veil(if on { 0.0 } else { 0.055 }))
+        .glow_press(8.0)
         .child(label(name.to_owned(), th::BODY_M, ink));
     if let Some(n) = count {
         r = r.child(label(n.to_string(), th::SMALL, ink.alpha(0.55)));
@@ -467,12 +525,17 @@ pub fn tab_track(key: impl Into<String>, tabs: Vec<(El, f32)>, at: usize) -> El 
     let x = 4.0 + tabs[..at].iter().map(|(_, w)| w + 2.0).sum::<f32>();
     let pw = tabs.get(at).map_or(0.0, |(_, w)| *w);
     let total = 8.0 + tabs.iter().map(|(_, w)| *w).sum::<f32>() + 2.0 * tabs.len().saturating_sub(1) as f32;
-    let mut plate = el().key(format!("{key}-plate")).absolute(x, 4.0).w(pw).h(TAB_PILL_H).radius(7.0).fill(if th::light() { th::pop() } else { veil(0.10) }).motion(TAB_SPRING);
-    if th::light() {
-        plate = plate.border(1.0, veil(0.10));
-    }
+    let plate = el()
+        .key(format!("{key}-plate"))
+        .absolute(x, 4.0)
+        .w(pw)
+        .h(TAB_PILL_H)
+        .radius(8.0)
+        .fill(if th::light() { th::pop() } else { th::rgba(0xffffff, 0.11) })
+        .border(1.0, th::glass_border())
+        .motion(TAB_SPRING);
     let items = row().absolute(0.0, 0.0).h(36.0).px(4.0).gap(2.0).items_center().children(tabs.into_iter().map(|(e, _)| e));
-    el().key(key).w(total).h(36.0).radius(10.0).fill(veil(0.04)).border(1.0, veil(0.07)).child(plate).child(items)
+    el().key(key).w(total).h(36.0).radius(11.0).fill(th::glass_fill()).border(1.0, th::glass_border()).child(plate).child(items)
 }
 
 pub fn menu_row(key: impl Into<String>, ic: &'static Icon, text: &str, on: bool) -> El {
@@ -482,15 +545,15 @@ pub fn menu_row(key: impl Into<String>, ic: &'static Icon, text: &str, on: bool)
         .label(text)
         .w_full()
         .h(MENU_ROW)
-        .px(8.0)
+        .px(11.0)
         .gap(10.0)
         .items_center()
-        .radius(7.0)
+        .radius(11.0)
         .cursor(Cursor::Pointer)
         .transition(Transition::none())
-        .fill(if on { veil(0.08) } else { Color::TRANSPARENT })
-        .hov(veil(0.06))
-        .press(veil(0.10))
+        .fill(if on { veil(0.11) } else { Color::TRANSPARENT })
+        .hov(th::glass_hover())
+        .glow_press(11.0)
         .child(icon(ic, MENU_GLYPH).color(if on { th::text() } else { th::text2() }))
         .child(label(text.to_owned(), th::BODY, th::text()).truncate().min_w(0.0))
 }

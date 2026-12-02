@@ -10,15 +10,15 @@ use crate::theme::{self as th, Pal};
 use crate::ui::shapes::Ill;
 use crate::ui::{
     icons,
-    kit::{self, Hover as _, ListSrc, PAGE_MAX, RAIL_W, label},
+    kit::{self, GlowPress as _, Hover as _, ListSrc, PAGE_MAX, RAIL_W, label},
 };
 
-pub(super) const HEAD_SIDE: f32 = 160.0;
-pub(super) const HEAD_SIDE_S: f32 = 140.0;
-pub(crate) const HEAD_COVER_R: f32 = 18.0;
-pub(super) const HEAD_STEP_BY: f32 = 5.0;
-pub(super) const HEAD_STEP_BUTTONS: f32 = 14.0;
-pub(super) const HEAD_GAP: f32 = 24.0;
+pub(super) const HEAD_SIDE: f32 = 172.0;
+pub(super) const HEAD_SIDE_S: f32 = 148.0;
+pub(crate) const HEAD_COVER_R: f32 = 16.0;
+pub(super) const HEAD_STEP_BY: f32 = 7.0;
+pub(super) const HEAD_STEP_BUTTONS: f32 = 16.0;
+pub(super) const HEAD_GAP: f32 = 26.0;
 
 fn head_picture(s: &State, side: f32) -> El {
     let lang = s.lang;
@@ -156,6 +156,33 @@ fn head_buttons(s: &State) -> El {
             s.play_all(list, true);
         }));
     }
+    if let Some(key) = &d.like_key {
+        let liked = s.is_item_liked(key);
+        let tip = if liked { S::RemoveFromCollection } else { S::AddToCollection }.get(lang);
+        let ic = if liked { &icons::HEART_FILL } else { &icons::HEART };
+        let col = if liked { th::rgb(0xff4f70) } else { th::text() };
+        let r = kit::ctl_radius(kit::BTN_H);
+        let mut like_btn = row()
+            .key("d-like")
+            .role("button")
+            .label(tip)
+            .help(tip)
+            .checked(liked)
+            .w(kit::BTN_H)
+            .h(kit::BTN_H)
+            .radius(r)
+            .center()
+            .cursor(Cursor::Pointer)
+            .glow_press(r)
+            .on_press(|s: &mut State| s.toggle_detail_like())
+            .child(icon(ic, 17.0).color(col));
+        like_btn = if liked {
+            like_btn.fill(th::rgba(0xff4f70, 0.14)).border(1.0, th::rgba(0xff4f70, 0.30)).hov(th::rgba(0xff4f70, 0.22))
+        } else {
+            like_btn.fill(th::glass_fill()).border(1.0, th::glass_border()).hov(th::glass_hover())
+        };
+        bar = bar.child(like_btn);
+    }
     match &d.page {
         Some(Page::Artist(id)) => parts.push(kit::seg_wave(s, "d-wave", S::WaveByArtist.get(lang), &d.title, Station::Artist(id.clone()))),
         Some(Page::Album(id)) => parts.push(kit::seg_wave(s, "d-wave", S::WaveByRelease.get(lang), &d.title, Station::Album(id.clone()))),
@@ -195,6 +222,9 @@ fn head_button_bones(s: &State) -> El {
         .items_center()
         .flex_wrap()
         .child(kit::button_bone("d-play-bone", kit::button_width(S::Play.get(s.lang), true)));
+    if matches!(d.page, Some(Page::Artist(_) | Page::Album(_))) {
+        bar = bar.child(kit::button_bone("d-like-bone", kit::BTN_H));
+    }
     let parts = if matches!(d.page, Some(Page::Artist(_) | Page::Album(_))) { 3.0 } else { 2.0 };
     bar = bar.child(kit::button_bone("d-group-bone", parts * kit::BTN_H + parts - 1.0));
     bar
@@ -230,8 +260,8 @@ pub(super) fn detail(s: &State, w: f32) -> El {
             label(d.title.clone(), title_style, th::text()).max_lines(2).w_full()
         };
         let mut meta = col().key("d-meta").min_w(0.0);
-        if is_album && !coming {
-            meta = meta.child(label(kind.get(lang).to_owned(), th::SMALL, th::text3()).mb(2.0));
+        if (is_album || d.is_artist) && !coming {
+            meta = meta.child(label(kind.get(lang).to_owned(), th::LABEL, th::text3()).mb(4.0));
         }
         meta = meta.child(name);
         let by_w = if wide { (cw - side - HEAD_GAP).max(180.0) } else { cw.max(180.0) };

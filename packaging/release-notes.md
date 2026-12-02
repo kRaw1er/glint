@@ -1,40 +1,34 @@
-Glint 0.12.0 redesigns Collection to match Yandex Music, switches the default interface font to Mustica Pro, optimizes Home's wave shader and large lists, fixes lossless FLAC streaming and download memory use, and refines Home, Explore, Now Playing, and the tray menu.
+Glint 0.13.0 redesigns Settings, adds an optional Card style for Now Playing, cuts idle GPU usage on the open player to zero, updates RUNE, speeds up mouse-wheel scrolling, and reworks context menus, Home playback controls, and audio controls.
 
 New:
 
-- Mustica Pro is now bundled and set as the default interface font across the main window and mini player.
-- Collection opens on a hub screen with a two-column preview of Liked tracks, a Favorite artists strip showing listening hours and rank changes, My playlists ("Created by you" and "You liked", plus a "+ New playlist" card), Favorite albums, Downloaded tracks, and a My dislikes screen with Tracks and Artists tabs.
-- Own playlists now include a "Private playlist" switch at the bottom of the `"..."` menu to toggle public/private visibility.
-- Album pages show the release type in small text above the title and keep the year, track count, and duration beside the artists on one line.
-- Switching waves on Home or clicking the yellow close button on a wave pill reloads personalized My Waves with skeleton placeholders while rotating in fresh vibes and unseen artists from your collection.
-- Synced lyrics scale smoothly with window size, rest slightly lower in the panel for a more balanced view, let you scroll freely with the mouse wheel, brighten nearby lines while browsing, and return to the active line after 4 seconds of inactivity. Past lines fade out gradually above the current line instead of disappearing abruptly.
-- Player look and Settings list the three bundled lyric fonts (Commissioner, Mustica Pro, and Cormorant) with Mustica Pro as the default.
-- The seek line uses a plain progress bar by default, with a "Waveform bars" toggle under Player look. Default Player look (and Reset) now uses large centered lyrics with background effects turned off.
-- Track lists and the queue use taller rows (60 pt) with 46 pt covers, even padding around the cover, and slightly larger titles and artist names.
-- Settings lets you adjust the number of butterflies on Home from 1 to 10 while butterflies are enabled.
-- The system tray menu uses a minimal layout with a short truncated track title, Minimize/Show, Mini player, Check for updates, transport controls, and Close app.
+- Settings now uses a matte dark palette with neutral dark cards, pill segmented selectors, and a cleaner sidebar layout.
+- Now Playing keeps the classic open layout by default and adds an optional Card style in Settings -> Player and the Player appearance menu.
+- Artist, album, and other users' playlist headers now have a dedicated Like button next to Play.
+- Home uses a compact single-row playback control bar with a slim progress bar recessed along its top edge and a smaller cover.
+- Progress bars now show a lighter buffered segment for downloaded audio ahead of the playhead and a hover timestamp tooltip that tracks the cursor across the entire hit area.
+- The audio quality button now shows crisp LQ, SQ, and HQ badges instead of waveform bars, and the quality selector and Download all dialog use a simpler row list.
+- Volume controls are slimmer, and the dock volume button opens a compact vertical capsule slider.
+- The dislike button highlights in red when a track is disliked.
+- Mouse-wheel scrolling is 1.4x faster across pages and lists.
+- Context menus remove the redundant "Open" item, reorder actions to match Yandex Music, and add lyrics, track info, wave, and copy-link actions where appropriate.
+- Tooltips, toast messages, error descriptions, and setting hints are rewritten in clearer language.
 
 Fixed:
 
-- Fixed covers reloading across Collection when switching tracks by eliminating the mid-view cache eviction race, keeping active-page covers warm, and avoiding full downloaded-list clones in the Collection overview.
-- Removed hover background highlights on Collection section headers in favor of sliding the chevron arrow right on hover.
-- Added an invisible hover bridge between the volume button and floating volume popup so resting the pointer in the gap keeps the popup open without flickering.
-- Fixed a UI freeze when opening Downloaded tracks and lag/cover flickering in large Dislikes and Downloaded lists by replacing cubic row indexing with O(1) cached slices and virtualized lazy cover loading.
-- Cut Home wave shader GPU load roughly in half by precomputing all 13 B-spline motion lanes on CPU once per frame, clipping the transparent right 20% of the quad, and stepping the procedural wave at 30 Hz.
-- Lossless `flac-mp4` tracks delivered over `encraw` now decrypt with AES-128-CTR during both streaming and downloads, reporting their true FLAC codec and bitrate instead of falling back to MP3.
-- Batch downloads stream straight to disk (3 concurrent workers) and remux/tag files directly on disk instead of buffering whole tracks in RAM, preventing memory spikes during large downloads.
-- Yandex editorial and personal playlists (`yamusic-*`) now show "Yandex Music" as the author and omit the redundant track/duration line.
-- Compilations with synthetic "сборник" / "Various Artists" entries no longer display "сборник" as an artist name.
-- Switching genre or mood filters in Liked tracks no longer scrolls down the list, and the stray back button beside the "Liked" title is removed.
-- Fixed the last item ("Details") in long track context menus staying dimmed after opening.
-- Switching sidebar tabs or opening an artist, album, or playlist resets scroll position to the top instead of reopening mid-page.
-- Explore shelf headings use static vector icons aligned with the cards below instead of regenerating cached shapes, eliminating icon flicker on page open.
-- Centered the Play/Pause icon inside album and playlist card hover buttons, indented track section headings like "Popular tracks" to align with row covers, and normalized raw `*genre` filter tags (such as `hyperpopgenre`).
+- Static Now Playing with background effects off no longer keeps GPU usage around 14%: the background renders as a static texture and the "My Wave by track" card stops animating when paused or unhovered.
+- Play and Pause icons are centered inside every circular button and no longer drift or jitter when opening or closing the player.
+- Fixed mini player window sizing and layout on Windows so the bar fills the frame properly.
+- Fixed cover and backdrop blur flicker, white frame artifacts during window moves and resizes, and cover-over-text clipping during player transitions.
+- The collapsed bottom dock hides its progress line until hover and recesses the line inside the rounded corners.
+- Track titles on dark covers no longer dim when a track is active.
+- Lyrics loading prioritizes Yandex Music and applies a 3-second timeout with a 10-minute cooldown to unreachable external lyrics hosts so playback and lyrics no longer stall without a VPN.
+- Updated RUNE to the latest commit (`d869c611`) and moved autostart handling onto RUNE's login-item API.
 
 Which file to download:
 
-- Windows: `Glint-0.12.0-windows-x64-setup.exe` (installs for the current user, no administrator rights needed) or `Glint-0.12.0-windows-x64-portable.zip` (data stays next to the program while a `glint.portable` file sits next to `glint.exe`).
-- macOS 11 and newer: `Glint-0.12.0-macos.dmg`. Open the image and drag Glint to Applications. The app is not signed with an Apple certificate, so on first launch right-click Glint, choose Open and confirm. If there is no Open button, allow it in System Settings -> Privacy & Security.
+- Windows: `Glint-0.13.0-windows-x64-setup.exe` (installs for the current user, no administrator rights needed) or `Glint-0.13.0-windows-x64-portable.zip` (data stays next to the program while a `glint.portable` file sits next to `glint.exe`).
+- macOS 11 and newer: `Glint-0.13.0-macos.dmg`. Open the image and drag Glint to Applications. The app is not signed with an Apple certificate, so on first launch right-click Glint, choose Open and confirm. If there is no Open button, allow it in System Settings -> Privacy & Security.
 - Linux: `.AppImage` (run `chmod +x`, then the file), `.deb`, `.rpm` or `.tar.gz` with `install.sh`. You need a Vulkan driver and glibc 2.31 or newer.
 
 The Windows installer and the AppImage update from inside the app: Settings -> About.

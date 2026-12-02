@@ -60,7 +60,7 @@ impl State {
         match self.settings.theme {
             ThemeMode::Dark => false,
             ThemeMode::Light => true,
-            ThemeMode::System => self.sys_light,
+            ThemeMode::System => self.sys_light.get(),
         }
     }
 
@@ -76,7 +76,11 @@ impl State {
         self.tmenu_open = false;
         self.close_volume();
         self.blur_edits();
-        if self.np_open != open {
+        let was_open = self.np_open;
+        if was_open != open {
+            if open {
+                self.save_current_scroll();
+            }
             let under = (self.page.clone(), false);
             let over = (self.page.clone(), true);
             if open {
@@ -97,6 +101,9 @@ impl State {
             self.log_mem(if open { "np:open" } else { "np:close" });
         }
         self.np_open = open;
+        if was_open && !open {
+            self.restore_current_scroll();
+        }
         if !open {
             // Drop Now Playing's 600x600 hero texture shortly after the collapse spring finishes.
             self.art_trim_at = Some(self.now + 0.4);
@@ -115,15 +122,56 @@ impl State {
         }
     }
 
-    pub fn open_download_folder(&self) {
-        let Some(path) = self.store.downloads_dir() else { return };
-        open_folder(&path);
+    /// Triggers a soft blurred click-glow ripple bound to the topmost button at the pointer position.
+    pub fn trigger_ripple(&mut self, key: &str, btn: rune::PointerButton, p: rune::PointerEvent, solid: bool) {
+        if self.headless || btn != rune::PointerButton::Primary {
+            return;
+        }
+        if p.w < 4.0 || p.h < 4.0 || p.x < 0.0 || p.y < 0.0 || p.x > p.w || p.y > p.h {
+            return;
+        }
+        let pt = [p.window_x, p.window_y];
+        if let Some((at, prev)) = self.last_ripple_press
+            && (self.now - at).abs() < 1e-4
+            && (prev[0] - pt[0]).abs() < 0.5
+            && (prev[1] - pt[1]).abs() < 0.5
+        {
+            return;
+        }
+        self.last_ripple_press = Some((self.now, pt));
+        self.ripple_seq += 1;
+        self.ripples.push(super::ClickRipple {
+            id: self.ripple_seq,
+            key: key.to_owned(),
+            origin: [(p.x / p.w).clamp(0.0, 1.0), (p.y / p.h).clamp(0.0, 1.0)],
+            born: self.now,
+            solid,
+        });
+        if self.ripples.len() > 6 {
+            self.ripples.remove(0);
+        }
     }
 
-    pub fn open_logs_folder(&self) {
+    /// Consumes a press on a floating surface (dock, title bar, volume card) so buttons hidden
+    /// behind it do not emit a ripple when empty chrome space is clicked.
+    pub fn absorb_ripple(&mut self, btn: rune::PointerButton, p: rune::PointerEvent) {
+        if btn != rune::PointerButton::Primary {
+            return;
+        }
+        if p.x >= 0.0 && p.y >= 0.0 && p.x <= p.w && p.y <= p.h {
+            self.last_ripple_press = Some((self.now, [p.window_x, p.window_y]));
+        }
+    }
+
+    pub fn open_download_folder(&self, tx: &mut Tx) {
+        let Some(path) = self.store.downloads_dir() else { return };
+        let _ = tx.open_path(&path);
+    }
+
+    pub fn open_logs_folder(&self, tx: &mut Tx) {
         let Some(path) = self.store.logs_dir() else { return };
         let _ = std::fs::create_dir_all(&path);
-        open_folder(&path);
+        let _ = tx.open_path(&path);
     }
 
     /// Samples current memory and GPU/art counters into the local diagnostic log.
@@ -145,15 +193,6 @@ impl State {
         }
         crate::diag_log::trim_working_set();
     }
-}
-
-fn open_folder(path: &std::path::Path) {
-    #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(path).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(path).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }
 
 impl State {
@@ -358,10 +397,6 @@ impl State {
         {
             self.refresh_fkcensor(client.clone());
         }
-        if self.settings.theme == ThemeMode::System && t - self.sys_checked > 2.0 {
-            self.sys_checked = t;
-            self.sys_light = theme::system_light();
-        }
         let raw_dt = (self.now - self.prev_now).max(0.0) as f32;
         let dt = raw_dt.min(0.25);
         // Waking from an idle window produces a large dt; step UI springs by one frame instead
@@ -437,6 +472,10 @@ impl State {
         let before = self.toasts.len();
         self.toasts.retain(|x| self.now - x.born < 3.4);
         changed |= before != self.toasts.len();
+        if !self.ripples.is_empty() {
+            self.ripples.retain(|r| self.now - r.born < 0.58);
+            changed = true;
+        }
         if self.download_activity.is_some_and(|a| a.active == 0 && self.now - a.changed_at >= 3.8) {
             self.download_activity = None;
             changed = true;

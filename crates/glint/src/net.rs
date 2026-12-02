@@ -931,17 +931,21 @@ impl Backend {
         }
     }
 
-    /// Adds `track` at the start of one of the account's playlists. Edits quote the playlist's
-    /// revision, so it is read fresh first.
-    pub async fn playlist_add(&self, uid: i64, kind: i64, track: &Track) -> Result<()> {
+    /// Adds `track` at the start of one of the account's playlists unless it is already there.
+    /// Returns `Ok(true)` when inserted, `Ok(false)` when already present (idempotent).
+    pub async fn playlist_add(&self, uid: i64, kind: i64, track: &Track) -> Result<bool> {
         match self {
             Backend::Live(c) => {
                 let list = c.playlist(uid, kind).await?;
+                if list.tracks.iter().any(|item| item.id == track.id || item.track.as_ref().is_some_and(|t| t.id == track.id)) {
+                    return Ok(false);
+                }
                 let album = track.albums.first().map(|a| a.id.clone()).unwrap_or_default();
-                c.playlist_insert(uid, kind, list.revision, 0, &[(track.id.clone(), album)]).await.map(drop)
+                c.playlist_insert(uid, kind, list.revision, 0, &[(track.id.clone(), album)]).await?;
+                Ok(true)
             }
             #[cfg(feature = "tooling")]
-            Backend::Fixture(_) => Ok(()),
+            Backend::Fixture(_) => Ok(true),
             Backend::None => Err(no_session()),
         }
     }
@@ -1014,9 +1018,9 @@ impl Backend {
             Backend::Fixture(c) => Ok(c.lyrics(track)),
             Backend::Live(c) => {
                 if fkcensor_on {
-                    fkcensor.ensure_loaded(c).await;
+                    let _ = tokio::time::timeout(std::time::Duration::from_millis(1200), fkcensor.ensure_loaded(c)).await;
                     if let Some(url) = fkcensor.lyrics_url(&track.id)
-                        && let Ok(lrc) = c.fetch_fkcensor_lrc(&url).await
+                        && let Ok(Ok(lrc)) = tokio::time::timeout(std::time::Duration::from_secs(3), c.fetch_fkcensor_lrc(&url)).await
                     {
                         let parsed = Lyrics::from_lrc(&lrc, ym_api::LyricsSource::Yandex);
                         if parsed.has_words() {

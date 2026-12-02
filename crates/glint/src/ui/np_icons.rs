@@ -13,8 +13,8 @@ macro_rules! icons {
 }
 
 icons! {
-    PLAY => r#"<path d="M8.5 6.3C8.5 5.1 9.8 4.4 10.8 5.0L18.5 10.3C19.5 11.0 19.5 13.0 18.5 13.7L10.8 19.0C9.8 19.6 8.5 18.9 8.5 17.7Z" fill="currentColor"/>"#;
-    PAUSE => r#"<rect x="6.8" y="5.2" width="3.8" height="13.6" rx="1.9" fill="currentColor"/><rect x="13.4" y="5.2" width="3.8" height="13.6" rx="1.9" fill="currentColor"/>"#;
+    PLAY => r#"<path d="M7.6 6.2C7.6 5.0 8.9 4.3 9.9 4.9L17.9 10.3C18.9 11.0 18.9 13.0 17.9 13.7L9.9 19.1C8.9 19.7 7.6 19.0 7.6 17.8Z" fill="currentColor"/>"#;
+    PAUSE => r#"<rect x="6.5" y="5.0" width="4.0" height="14.0" rx="2.0" fill="currentColor"/><rect x="13.5" y="5.0" width="4.0" height="14.0" rx="2.0" fill="currentColor"/>"#;
     NEXT => r#"<path d="M5 7.3C5 6.2 6.2 5.6 7.1 6.2L14.2 11.1C14.9 11.6 14.9 12.4 14.2 12.9L7.1 17.8C6.2 18.4 5 17.8 5 16.7Z" fill="currentColor"/><rect x="16.4" y="5.8" width="2.6" height="12.4" rx="1.3" fill="currentColor"/>"#;
     PREV => r#"<path d="M19 7.3C19 6.2 17.8 5.6 16.9 6.2L9.8 11.1C9.1 11.6 9.1 12.4 9.8 12.9L16.9 17.8C17.8 18.4 19 17.8 19 16.7Z" fill="currentColor"/><rect x="5" y="5.8" width="2.6" height="12.4" rx="1.3" fill="currentColor"/>"#;
     SHUFFLE => r#"<path d="M4 7.5H6.2C8.4 7.5 9.7 8.5 11 10.4L13 13.6C14.3 15.5 15.6 16.5 17.8 16.5H20M4 16.5H6.2C7.6 16.5 8.6 16 9.5 15.1M14.5 8.9C15.4 8 16.4 7.5 17.8 7.5H20" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M17.8 5.3L20 7.5L17.8 9.7M17.8 14.3L20 16.5L17.8 18.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#;
@@ -41,9 +41,10 @@ icons! {
     CLOSE => r#"<path d="M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>"#;
     // In place of a missing cover.
     NOTE => r#"<path d="M9.4 17.2V7C9.4 6.4 9.8 5.9 10.4 5.8L17.4 4.6C18 4.5 18.6 5 18.6 5.6V15.2M9.4 9.6L18.6 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="7.2" cy="17.2" r="2.2" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="16.4" cy="15.2" r="2.2" stroke="currentColor" stroke-width="1.7" fill="none"/>"#;
-    QUALITY_SAVER => r#"<circle cx="6.5" cy="12" r="1.3" fill="currentColor"/><path d="M12 8.2V15.8" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/><circle cx="17.5" cy="12" r="1.3" fill="currentColor"/>"#;
-    QUALITY_BALANCED => r#"<path d="M7 9.2V14.8M12 5.8V18.2M17 9.2V14.8" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>"#;
-    QUALITY_BEST => r#"<path d="M4.6 10V14M8.3 7V17M12 4.6V19.4M15.7 7V17M19.4 10V14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>"#;
+    // Crisp rounded audio-quality badges (LQ / SQ / HQ) matching the 1.6px outline family.
+    QUALITY_SAVER => r#"<rect x="2.4" y="5.2" width="19.2" height="13.6" rx="3.6" stroke="currentColor" stroke-width="1.55" fill="none"/><path d="M6.8 8.9V15.1H10.3" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="12.7" y="8.9" width="4.5" height="6.2" rx="2.0" stroke="currentColor" stroke-width="1.45" fill="none"/><path d="M15.7 13.7L17.6 15.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" fill="none"/>"#;
+    QUALITY_BALANCED => r#"<rect x="2.4" y="5.2" width="19.2" height="13.6" rx="3.6" stroke="currentColor" stroke-width="1.55" fill="none"/><path d="M10.4 9.7C10.1 9.1 9.5 8.8 8.6 8.8C7.4 8.8 6.6 9.5 6.6 10.4C6.6 11.3 7.3 11.7 8.6 12.0C9.8 12.3 10.6 12.7 10.6 13.7C10.6 14.6 9.8 15.2 8.5 15.2C7.6 15.2 6.8 14.9 6.4 14.3" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" fill="none"/><rect x="12.8" y="8.9" width="4.5" height="6.2" rx="2.0" stroke="currentColor" stroke-width="1.45" fill="none"/><path d="M15.8 13.7L17.7 15.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" fill="none"/>"#;
+    QUALITY_BEST => r#"<rect x="2.4" y="5.2" width="19.2" height="13.6" rx="3.6" stroke="currentColor" stroke-width="1.55" fill="none"/><path d="M6.6 8.9V15.1M10.5 8.9V15.1M6.6 12.0H10.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" fill="none"/><rect x="12.8" y="8.9" width="4.5" height="6.2" rx="2.0" stroke="currentColor" stroke-width="1.45" fill="none"/><path d="M15.8 13.7L17.7 15.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" fill="none"/>"#;
 }
 
 /// Custom audio quality icon for each playback bitrate tier.

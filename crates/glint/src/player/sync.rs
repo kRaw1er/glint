@@ -66,17 +66,17 @@ impl State {
         }
     }
 
-    /// Updates Home's slim inline seek bar `Live` fill and thumb rects when its 0.5 pt quantized
+    /// Updates Home's slim top-edge seek bar `Live` fill and thumb rects when its 0.5 pt quantized
     /// width changes.
     pub fn update_home_seek_live(&self, width: f32, frac: f32) -> (&rune::Live<[f32; 4]>, &rune::Live<[f32; 4]>) {
-        let w = (width * frac).max(if frac > 0.002 { 2.5 } else { 0.0 });
+        let w = (width * frac).max(if frac > 0.002 { 3.0 } else { 0.0 });
         let q = (w * 2.0).round() as u32;
         let fill_w = q as f32 * 0.5;
         let thumb_x = (width * frac - 4.0).clamp(0.0, (width - 8.0).max(0.0));
         self.seek_w_home.set(width);
         if self.seek_px_home.replace(q) != q {
             self.lives.seek_home.set([0.0, 0.0, fill_w, 2.5]);
-            self.lives.seek_home_thumb.set([thumb_x, 1.25, 8.0, 8.0]);
+            self.lives.seek_home_thumb.set([thumb_x, 0.0, 8.0, 8.0]);
         }
         (&self.lives.seek_home, &self.lives.seek_home_thumb)
     }
@@ -89,10 +89,11 @@ impl State {
         let fill_w = q as f32 * 0.5;
         let thumb_x = (width * frac - 6.0).clamp(0.0, (width - 12.0).max(0.0));
         if dock {
+            let thumb_x = (width * frac - 4.0).clamp(0.0, (width - 8.0).max(0.0));
             self.seek_w_dock.set(width);
             if self.seek_px_dock.replace(q) != q {
-                self.lives.seek_dock.set([0.0, 0.0, fill_w, 4.0]);
-                self.lives.seek_dock_thumb.set([thumb_x, 0.0, 12.0, 12.0]);
+                self.lives.seek_dock.set([0.0, 0.0, fill_w, 2.0]);
+                self.lives.seek_dock_thumb.set([thumb_x, 0.0, 8.0, 8.0]);
             }
             (&self.lives.seek_dock, &self.lives.seek_dock_thumb)
         } else {
@@ -230,6 +231,13 @@ impl State {
                 }
             }
             self.simulate_spectrum(running, dt);
+        }
+        if let Some(data) = &self.player.stream_data {
+            let b = data.buffered_frac();
+            if (b - self.player.buffered_frac).abs() >= 0.005 || (b >= 1.0 && self.player.buffered_frac < 1.0) {
+                self.player.buffered_frac = b;
+                changed = true;
+            }
         }
         self.sync_lives();
 

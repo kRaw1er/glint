@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytemuck::{Pod, Zeroable};
 use rune::compose::DeviceKey;
+use rune::wgpu;
 
 pub use pipes::Pipe;
 pub use resources::Region;
@@ -320,7 +321,9 @@ impl Gpu {
     }
 
     /// Moves uniform block `u` into an isolated layer's pass at `origin` in `size` device pixels.
-    pub fn upload_in_layer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, u: usize, origin: [f32; 2], size: [u32; 2]) -> usize {
+    /// When `no_backdrop` is true (glass drawn inside an isolated layer), disables backdrop
+    /// sampling (`sigma = -1.0`) so the frosted surface and rim still paint cleanly instead of disappearing.
+    pub fn upload_in_layer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, u: usize, origin: [f32; 2], size: [u32; 2], no_backdrop: bool) -> usize {
         let mut v = self.shadow.get(u).copied().unwrap_or_default();
         v.rect[0] -= origin[0];
         v.rect[1] -= origin[1];
@@ -329,6 +332,14 @@ impl Gpu {
         v.misc[1] = origin[1];
         v.view[0] = size[0] as f32;
         v.view[1] = size[1] as f32;
+        if no_backdrop {
+            v.p0[0] = 0.0;
+            v.p0[3] = -1.0;
+            if v.p4[2] > 0.5 {
+                v.p4[0] -= origin[0];
+                v.p4[1] -= origin[1];
+            }
+        }
         let old_cap = self.ucap;
         let slot = self.stage(device, &v);
         if self.ucap != old_cap {
@@ -372,7 +383,7 @@ impl Gpu {
                 let level = b.pyr.and_then(|d| self.pyrs.get(&(d[0], d[1], b.tag))).map_or(&self.dummy, |p| &p.full);
                 (b.bd.unwrap_or(&self.dummy), level)
             }
-            Pipe::Wave | Pipe::Field | Pipe::Morph | Pipe::Mood | Pipe::Ribbon | Pipe::Butterfly | Pipe::Down0 | Pipe::Down => (&self.dummy, &self.dummy),
+            Pipe::Wave | Pipe::Field | Pipe::Morph | Pipe::Mood | Pipe::Ribbon | Pipe::Butterfly | Pipe::Ripple | Pipe::Down0 | Pipe::Down => (&self.dummy, &self.dummy),
         };
         let bind_idx = if let Some(idx) = self.binds.iter().position(|(a, c, _, _)| a == bd && c == pyr) {
             self.binds[idx].3 = self.frame;

@@ -83,7 +83,7 @@ impl State {
     pub(super) fn top_up_wave(&mut self) {
         let Source::Wave { preset, session, round, .. } = self.player.source.clone() else { return };
         let remaining = self.player.queue.len().saturating_sub(self.player.index.map_or(0, |i| i + 1));
-        if remaining > 2 || self.player.wave_fetching {
+        if remaining > 3 || self.player.wave_fetching {
             return;
         }
         self.player.wave_fetching = true;
@@ -102,6 +102,7 @@ impl State {
                     return;
                 }
                 s.player.wave_fetching = false;
+                let advance_pending = std::mem::take(&mut s.player.wave_advance_pending);
                 if !matches!(&s.player.source, Source::Wave { preset, .. } if *preset == asked) {
                     return;
                 }
@@ -118,8 +119,9 @@ impl State {
                 let was_idle = !s.player.playing && s.player.index.is_some_and(|i| i + 1 >= s.player.queue.len());
                 s.player.queue.extend(fresh.iter().cloned());
                 s.player.original.extend(fresh);
-                if was_idle && s.player.queue.len() > s.player.index.unwrap_or(0) + 1 {
-                    s.play_index(s.player.index.unwrap_or(0) + 1);
+                let next_idx = s.player.index.unwrap_or(0) + 1;
+                if (was_idle || advance_pending) && s.player.queue.len() > next_idx {
+                    s.play_index(next_idx);
                 } else {
                     s.prefetch_next();
                 }
@@ -175,6 +177,7 @@ impl State {
         if i + 1 < self.player.queue.len() {
             self.play_index(i + 1);
         } else if matches!(self.player.source, Source::Wave { .. }) {
+            self.player.wave_advance_pending = true;
             self.top_up_wave();
         } else {
             self.play_index(0);
@@ -347,6 +350,7 @@ impl State {
         self.player.index = None;
         self.player.playing = false;
         self.player.loading = false;
+        self.player.wave_advance_pending = false;
         self.player.pos_ms = 0;
         self.player.dur_ms = 0;
         self.player.next = None;

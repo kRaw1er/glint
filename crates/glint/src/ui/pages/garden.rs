@@ -2,7 +2,7 @@
 //! two-column composition holding the hero player stage on the left and Yandex Music's
 //! infinitely looping personalized wave wheel on the right.
 
-use crate::fx::Slot as _;
+use crate::fx::{self, Glass, Slot as _};
 use rune::{Align, Cursor, Drag, El, Phase, TextStyle, Transition, Tx, col, el, icon, row};
 
 use super::shared::{start_wave_with, wave_hue, wave_title};
@@ -12,7 +12,7 @@ use crate::theme as th;
 use crate::ui::blobs::{self, Fill, Look, Rng};
 use crate::ui::{
     dock, icons,
-    kit::{self, Hover as _, label},
+    kit::{self, GlowPress as _, Hover as _, label},
     np_icons as ni,
 };
 
@@ -56,7 +56,7 @@ pub(super) fn bug_layer(s: &State) -> El {
                 .live_offset(&b.off)
                 .live_scale(&b.scale)
                 .transition(Transition::none())
-                .fx(crate::fx::BUTTERFLY)
+                .fx(fx::BUTTERFLY)
                 .fx_data([i as f32, b.seed, b.hue, 0.0])
                 .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                     s.swarm.scare(i, s.now);
@@ -65,16 +65,6 @@ pub(super) fn bug_layer(s: &State) -> El {
         );
     }
     layer
-}
-
-pub(super) fn garden_hover(id: &'static str) -> impl Fn(&mut State, bool, &mut Tx) + 'static {
-    move |s: &mut State, on: bool, _tx: &mut Tx| {
-        if on {
-            s.garden_hover = Some(id);
-        } else if s.garden_hover == Some(id) {
-            s.garden_hover = None;
-        }
-    }
 }
 
 /// Rounds `v` to the nearest even integer within `[lo, hi]` so icon glyphs stay pixel-centered.
@@ -95,42 +85,51 @@ fn recede_el(mut e: El, stay: f32, dy: f32) -> El {
     e
 }
 
-/// Builds the sleek frosted top eyebrow pill on Home:
+/// Builds the frosted liquid-glass top eyebrow pill on Home:
 /// - Default My Wave (`"onyourwave"`): My Wave glyph + `"Моя волна"`.
 /// - Selected My Wave section/preset (or any wave station): just the section name without
 ///   `"Волна · "` and without a left icon, plus a yellow circular `×` button on the right that
 ///   resets to regular My Wave and refreshes the wave wheel.
 /// - Non-wave playback (Album, Single, Playlist, Artist, Liked, History): clickable source pill.
-fn stage_eyebrow(s: &State, cur: Option<&ym_api::Track>, wave_on: bool, stage_w: f32, u: f32, colors: (rune::Color, rune::Color, rune::Color)) -> (El, f32) {
+fn stage_eyebrow(s: &State, cur: Option<&ym_api::Track>, wave_on: bool, stage_w: f32, u: f32, stay: f32) -> (El, f32) {
     let lang = s.lang;
-    let (chip_bg, chip_border, cell_hov) = colors;
     let eyebrow_col = if th::light() { th::rgb(0x9e6300) } else { th::rgb(0xffdc4e) };
     let close_ink = if th::light() { th::rgb(0xffffff) } else { th::rgb(0x141414) };
-    let pill_h = even(28.0 * u, 24.0, 30.0);
-    let pill_px = (10.0 * u).clamp(9.0, 12.0).round();
+    let pill_h = even(30.0 * u, 26.0, 32.0);
+    let pill_r = pill_h * 0.5;
+    let pill_px = (12.0 * u).clamp(10.0, 14.0).round();
     let close_sz = even(18.0 * u, 16.0, 20.0);
     let font_sz = (12.5 * u).clamp(11.0, 13.5);
     let glyph_sz = even(13.5 * u, 12.0, 14.0);
     let max_pill = (stage_w - 32.0).clamp(160.0, 300.0);
 
-    let default_wave_pill = |text: String| {
-        row()
-            .key("hm-source")
+    let glass_pill = |inner: El| {
+        el().key("hm-source")
             .h(pill_h)
             .max_w(max_pill)
-            .px(pill_px)
-            .gap(6.0)
-            .radius(pill_h * 0.5)
-            .items_center()
-            .fill(chip_bg)
-            .border(1.0, chip_border)
-            .animated_changes()
-            .motion(th::SLIDE)
-            .child(kit::wave_glyph(glyph_sz + 1.0, eyebrow_col))
-            .child(label(text, TextStyle::new(font_sz, 600.0).family(th::SANS).tracking(0.1).lh(pill_h - 8.0), eyebrow_col).truncate().min_w(0.0))
+            .radius(pill_r)
+            .offset(0.0, (1.0 - stay) * -12.0)
+            .transition(Transition::none())
+            .instant_changes()
+            .child(kit::glass_alpha(Glass::Chip, pill_r, stay))
+            .child(inner)
+    };
+
+    let default_wave_pill = |text: String| {
+        let fg = eyebrow_col.alpha(stay);
+        glass_pill(
+            row()
+                .h(pill_h)
+                .px(pill_px)
+                .gap(6.0)
+                .items_center()
+                .child(kit::wave_glyph(glyph_sz + 1.0, fg))
+                .child(label(text, TextStyle::new(font_sz, 600.0).family(th::SANS).tracking(0.1).lh(pill_h - 8.0), fg).truncate().min_w(0.0)),
+        )
     };
 
     let custom_wave_pill = |text: String| {
+        let fg = eyebrow_col.alpha(stay);
         let reset_btn = row()
             .key("hm-source-clear")
             .role("button")
@@ -140,27 +139,22 @@ fn stage_eyebrow(s: &State, cur: Option<&ym_api::Track>, wave_on: bool, stage_w:
             .h(close_sz)
             .radius(close_sz * 0.5)
             .center()
-            .fill(eyebrow_col)
-            .hov(eyebrow_col.alpha(0.86))
+            .fill(fg)
+            .hov(eyebrow_col.alpha(0.86 * stay))
             .cursor(Cursor::Pointer)
-            .press_scale(0.92)
+            .glow_press_solid(close_sz * 0.5)
             .on_press(|s: &mut State| start_wave_with(s, "onyourwave"))
-            .child(icon(&icons::CLOSE, (close_sz * 0.58).round()).color(close_ink));
-        row()
-            .key("hm-source")
-            .h(pill_h)
-            .max_w(max_pill)
-            .pl(pill_px + 1.0)
-            .pr(((pill_h - close_sz) * 0.5).max(4.0).round())
-            .gap(7.0)
-            .radius(pill_h * 0.5)
-            .items_center()
-            .fill(chip_bg)
-            .border(1.0, chip_border)
-            .animated_changes()
-            .motion(th::SLIDE)
-            .child(label(text, TextStyle::new(font_sz, 620.0).family(th::SANS).tracking(0.05).lh(pill_h - 8.0), eyebrow_col).truncate().min_w(0.0))
-            .child(reset_btn)
+            .child(icon(&icons::CLOSE, (close_sz * 0.58).round()).color(close_ink.alpha(stay)));
+        glass_pill(
+            row()
+                .h(pill_h)
+                .pl(pill_px + 1.0)
+                .pr(((pill_h - close_sz) * 0.5).max(5.0).round())
+                .gap(8.0)
+                .items_center()
+                .child(label(text, TextStyle::new(font_sz, 620.0).family(th::SANS).tracking(0.05).lh(pill_h - 8.0), fg).truncate().min_w(0.0))
+                .child(reset_btn),
+        )
     };
 
     let Some(track) = cur else {
@@ -200,29 +194,28 @@ fn stage_eyebrow(s: &State, cur: Option<&ym_api::Track>, wave_on: bool, stage_w:
         return (custom_wave_pill(from.line_for_track(lang, Some(track))), pill_h);
     }
     let text = from.line_for_track(lang, Some(track));
-    let ink = th::text().alpha(0.90);
-    let glyph = kit::source_glyph(&from, th::text().alpha(0.80), glyph_sz);
+    let ink = th::text().alpha(0.92 * stay);
+    let glyph = kit::source_glyph(&from, th::text().alpha(0.82 * stay), glyph_sz);
     let page = from.page;
-    let mut pill = row()
-        .key("hm-source")
-        .role(if page.is_some() { "link" } else { "note" })
-        .label(text.as_str())
+    let mut inner = row()
+        .key("hm-source-link")
         .h(pill_h)
-        .max_w(max_pill)
         .px(pill_px)
         .gap(6.0)
-        .radius(pill_h * 0.5)
+        .radius(pill_r)
         .items_center()
-        .fill(chip_bg)
-        .border(1.0, chip_border)
-        .animated_changes()
-        .motion(th::SLIDE)
         .child(glyph)
-        .child(label(text, TextStyle::new(font_sz, 580.0).family(th::SANS).lh(pill_h - 8.0), ink).truncate().min_w(0.0));
+        .child(label(text.clone(), TextStyle::new(font_sz, 580.0).family(th::SANS).lh(pill_h - 8.0), ink).truncate().min_w(0.0));
     if let Some(p) = page {
-        pill = pill.cursor(Cursor::Pointer).hov(cell_hov).press_scale(0.97).on_press(move |s: &mut State| s.go(p.clone()));
+        inner = inner
+            .role("link")
+            .label(text)
+            .cursor(Cursor::Pointer)
+            .hov(th::glass_hover())
+            .glow_press(pill_r)
+            .on_press(move |s: &mut State| s.go(p.clone()));
     }
-    (pill, pill_h)
+    (glass_pill(inner), pill_h)
 }
 
 pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
@@ -230,7 +223,6 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
     let light = th::light();
     let seed = s.home_seed;
     let mut rng = Rng::new(seed);
-    let hover = if kit::under() { None } else { s.garden_hover };
     let page_w = cw.max(320.0);
     let stage_h = h.max(420.0);
 
@@ -241,7 +233,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
     let selected_wheel = s.wheel_wave(&s.wave_choice);
     let mood_name = selected_wheel.map(|w| w.name.clone()).unwrap_or_else(|| wave_title(&s.wave_choice).get(lang).to_owned());
 
-    let hue = if !crate::fx::wave_ready() && has_track && s.palette.wave[1] > 0.12 {
+    let hue = if !fx::wave_ready() && has_track && s.palette.wave[1] > 0.12 {
         s.palette.wave[0]
     } else if let Some(rgb) = selected_wheel.and_then(|w| w.color) {
         rgb_hue(rgb)
@@ -263,7 +255,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
         }
     };
     let wave_seed = rng.seed();
-    let look = Look { chosen: has_track, hovered: hover == Some("wave"), order: 0 };
+    let look = Look { chosen: has_track, hovered: false, order: 0 };
 
     let go = move |s: &mut State| {
         if s.current().is_some() {
@@ -285,60 +277,59 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
     let u = (stage_w / 720.0).min(stage_h / 760.0).clamp(0.58, 1.16);
     let arc_u = (arc_w / 420.0).min(stage_h / 760.0).clamp(0.60, 1.15);
 
-    // Refined frosted surface tokens.
-    let bar_bg = if light { th::rgb(0xffffff).alpha(0.84) } else { th::rgb(0x0c0e15).alpha(0.50) };
-    let chip_bg = if light { th::rgb(0xffffff).alpha(0.74) } else { th::rgb(0x0c0e15).alpha(0.38) };
-    let bar_border = if light { th::rgb(0x000000).alpha(0.08) } else { th::rgb(0xffffff).alpha(0.14) };
-    let chip_border = if light { th::rgb(0x000000).alpha(0.07) } else { th::rgb(0xffffff).alpha(0.12) };
-    let cell_hov = if light { th::rgb(0x000000).alpha(0.065) } else { th::rgb(0xffffff).alpha(0.12) };
-    let div_col = if light { th::rgb(0x000000).alpha(0.08) } else { th::rgb(0xffffff).alpha(0.12) };
+    let cell_hov = th::glass_hover();
+    let div_col = if light { th::rgba(0x000000, 0.085) } else { th::rgba(0xffffff, 0.11) };
 
     let np_t = s.np.t.clamp(0.0, 1.0);
     let recede = smooth(np_t / 0.52);
-    let stay = 1.0 - recede;
+    let page_t = s.page_pop.t.clamp(0.0, 1.0);
+    let page_alpha = smooth(page_t / 0.76);
+    let stay = ((1.0 - recede) * page_alpha).clamp(0.0, 1.0);
 
-    let (eyebrow, eyebrow_h) = stage_eyebrow(s, cur, wave_on, stage_w, u, (chip_bg, chip_border, cell_hov));
-    let eyebrow = recede_el(eyebrow, stay, -12.0);
+    let (eyebrow, eyebrow_h) = stage_eyebrow(s, cur, wave_on, stage_w, u, stay);
 
-    // Dynamic even-pixel control sizing with a compact play/pause circle and a slim seek bar
-    // resting directly on the top edge of the control pill.
-    let btn_s = even(34.0 * u, 28.0, 36.0);
-    let play_s = even(32.0 * u, 28.0, 34.0);
-    let play_ic = even(15.0 * u, 13.0, 16.0);
+    // Minimalist single-row obsidian pill control bar with recessed top-edge progress line.
+    let btn_s = even(32.0 * u, 28.0, 34.0);
+    let play_s = even(36.0 * u, 32.0, 38.0);
+    let play_ic = even(22.0 * u, 18.0, 24.0);
     let ic_sm = even(17.0 * u, 14.0, 18.0);
     let ic_md = even(18.0 * u, 15.0, 19.0);
-    let bar_h = even(48.0 * u, 42.0, 50.0);
-    let bar_px = (9.0 * u).clamp(6.0, 11.0).round();
-    let div_mx = (5.0 * u).clamp(3.0, 7.0).round();
-    let play_mx = (4.0 * u).clamp(2.0, 5.0).round();
-    let bar_w = (2.0 * bar_px + 6.0 * btn_s + play_s + 2.0 * play_mx + 2.0 * (1.0 + 2.0 * div_mx) + 8.0 * 2.0).round();
-    let seek_inset = (bar_h * 0.5).round();
-    let seek_w = (bar_w - 2.0 * seek_inset).max(120.0).round();
+    let deck_px = (12.0 * u).clamp(10.0, 14.0).round();
+    let div_mx = (6.0 * u).clamp(4.0, 8.0).round();
+    let play_mx = (3.0 * u).clamp(2.0, 5.0).round();
+    let base_deck_w = (2.0 * deck_px + 6.0 * btn_s + play_s + 2.0 * play_mx + 2.0 * (1.0 + 2.0 * div_mx) + 12.0).clamp(276.0, 344.0).round();
+    let deck_h = even(46.0 * u, 42.0, 50.0);
+    let deck_r = deck_h * 0.5;
 
-    let cover_side = even(196.0 * u, 112.0, 224.0);
-    let cover_r = (cover_side * 0.115).clamp(14.0, 24.0).round();
     let cover_mt = (16.0 * u).clamp(10.0, 20.0).round();
-    let title_sz = (22.0 * u).clamp(15.5, 26.0).round();
+    let title_sz = (23.0 * u).clamp(16.0, 27.0).round();
     let title_lh = title_sz + 5.0;
-    let title_mt = (18.0 * u).clamp(10.0, 22.0).round();
+    let title_mt = (16.0 * u).clamp(10.0, 20.0).round();
     let art_sz = (14.5 * u).clamp(12.0, 16.0);
     let art_lh = (art_sz + 5.0).round();
     let art_mt = (3.0 * u).clamp(2.0, 5.0).round();
-    let bar_mt = (22.0 * u).clamp(14.0, 26.0).round();
+    let bar_mt = (18.0 * u).clamp(12.0, 22.0).round();
+    // Keep the Home cover compact (~1.5x smaller than the bottom control deck) so the wave halo
+    // breathes generously around it while the control deck stays wide and comfortable.
+    let chrome_h = eyebrow_h + cover_mt + title_mt + (title_lh + 8.0) + art_mt + art_lh + bar_mt + deck_h;
+    let deck_w = base_deck_w.min((stage_w - 32.0).max(264.0));
+    let max_cover_h = (stage_h - chrome_h - 56.0).clamp(140.0, 232.0);
+    let cover_side = even((deck_w / 1.5).min(max_cover_h), 140.0, 232.0);
+    let cover_r = (cover_side * 0.11).clamp(16.0, 24.0).round();
 
     // Lock the wave ring dead center onto the album cover (left half of the centered band).
     let stage_cx = content_x + stage_w * 0.5;
     let cover_cy = if has_track {
         let above = eyebrow_h + cover_mt;
-        let below = title_mt + title_lh + art_mt + art_lh + bar_mt + bar_h;
+        let below = title_mt + title_lh + art_mt + art_lh + bar_mt + deck_h;
         stage_h * 0.5 + (above - below) * 0.5
     } else {
         stage_h * 0.5
     };
-    let fx = (stage_cx / page_w).clamp(0.20, 0.65);
-    let fy = (cover_cy / stage_h).clamp(0.28, 0.68);
+    let fx_x = (stage_cx / page_w).clamp(0.20, 0.65);
+    let fx_y = (cover_cy / stage_h).clamp(0.28, 0.68);
     let min_w_frac = (stage_w / page_w).clamp(0.42, 0.78);
-    crate::fx::set_wave_frame(fx, fy, min_w_frac, 1.02);
+    fx::set_wave_frame(fx_x, fx_y, min_w_frac, 1.02);
 
     let aura = blobs::wave_aura(format!("hm-wave-shape-{seed}"), wave_seed, fill, look, s.settings.wave_look, page_w, stage_h, 0.0).absolute(0.0, 0.0);
 
@@ -354,7 +345,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             .center()
             .cursor(Cursor::Pointer)
             .hov(cell_hov)
-            .press_scale(th::PRESS)
+            .glow_press(btn_s * 0.5)
             .child(icon(ic, glyph).color(col))
     };
 
@@ -380,7 +371,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
         .fill(if vol_open { cell_hov } else { rune::Color::TRANSPARENT })
         .cursor(Cursor::Pointer)
         .hov(cell_hov)
-        .press_scale(th::PRESS)
+        .glow_press(btn_s * 0.5)
         .on_wheel(dock::volume_wheel)
         .on_hover_change(|s: &mut State, over: bool, _tx: &mut Tx| {
             s.vol_button_hover = over;
@@ -405,75 +396,110 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
         row().key("hm-next").role("button").label(S::Next.get(lang)).disabled(true).w(btn_s).h(btn_s).center().child(icon(&ni::NEXT, ic_md).color(th::veil(0.22)))
     };
 
-    let play_bg = if light { th::rgb(0x141418).alpha(0.92) } else { th::rgb(0xffffff).alpha(0.95) };
+    let play_bg = if light { th::rgb(0x141418).alpha(0.94) } else { th::rgb(0xffffff).alpha(0.96) };
     let play_fg = if light { th::rgb(0xffffff) } else { th::rgb(0x101218) };
+    let glyph_ink = if has_track { th::text() } else { play_fg };
+    let glyph_sz = if has_track { play_ic } else { ic_md };
     let (play_glyph_raw, play_state) = if has_track && s.player.loading {
-        (kit::spin(icon(&icons::SPINNER, play_ic).color(play_fg)), "load")
+        (kit::spin(icon(&icons::SPINNER, glyph_sz).color(glyph_ink)), "load")
     } else if playing {
-        (icon(&ni::PAUSE, play_ic).color(play_fg), "pause")
+        (icon(&ni::PAUSE, glyph_sz).color(glyph_ink), "pause")
     } else {
-        (icon(&ni::PLAY, play_ic).color(play_fg), "play")
+        (icon(&ni::PLAY, glyph_sz).color(glyph_ink), "play")
     };
     let play_glyph = if has_track {
-        kit::swap_glyph(format!("hm-play-{}-{play_state}", play_s as u32), play_glyph_raw, play_s, play_ic, true)
+        kit::swap_glyph(format!("hm-play-{}-{play_state}", play_s as u32), play_glyph_raw, play_s, glyph_sz, false)
     } else {
         play_glyph_raw
     };
 
-    let divider = || el().w(1.0).h((14.0 * u).clamp(10.0, 16.0).round()).mx(div_mx).fill(div_col);
+    let divider = || el().w(1.0).h((16.0 * u).clamp(12.0, 18.0).round()).mx(div_mx).fill(div_col);
 
     // ---- left hero player stage ----------------------------------------------------------------
-    let stage_enter = if crate::fx::cpu_mode() { Transition::none() } else { kit::pop_in(0.985, 12.0, th::PAGE_IN) };
     let mut stage_content = col()
         .key("hm-stage-body")
         .w_full()
         .h_full()
         .items_center()
         .justify_center()
-        .transition(stage_enter)
+        .transition(Transition::none())
         .child(eyebrow);
 
     if let Some(t) = cur {
         let cover = if s.np_open {
             el().key("hm-cover-gap").w(cover_side).h(cover_side)
         } else {
+            let hint_d = even(44.0 * u, 34.0, 48.0);
+            let hint_ic = even(20.0 * u, 16.0, 22.0);
+            let expand_hint = row()
+                .key("hm-cover-hint")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .radius(cover_r)
+                .center()
+                .fill(th::rgba(0x000000, 0.30))
+                .gop(0.0, 1.0)
+                .child(
+                    row()
+                        .w(hint_d)
+                        .h(hint_d)
+                        .radius(hint_d * 0.5)
+                        .center()
+                        .fill(th::rgba(0x0b0c12, 0.64))
+                        .border(1.0, th::rgba(0xffffff, 0.24))
+                        .child(icon(&ni::EXPAND, hint_ic).color(th::rgb(0xffffff))),
+                );
             let cov = el()
                 .key("hm-cover")
                 .role("button")
                 .label(S::NowPlaying.get(lang))
+                .help(S::NowPlaying.get(lang))
                 .w(cover_side)
                 .h(cover_side)
                 .radius(cover_r)
-                .border(1.0, th::veil(if light { 0.12 } else { 0.22 }))
                 .cursor(Cursor::Pointer)
-                .press_scale(0.97)
+                .hov_group()
                 .transition(Transition::none())
                 .on_press(|s: &mut State| s.set_np(true))
-                .child(kit::playing_cover(s, t, cover_side, cover_r, "hm-cover-mark"));
-            if crate::fx::cpu_mode() { cov } else { cov.matched("np-cover").animated_changes().motion(th::FLIGHT) }
+                .child(kit::playing_cover(s, t, cover_side, cover_r, "hm-cover-mark"))
+                .child(expand_hint)
+                .glow_press(cover_r);
+            if fx::cpu_mode() { cov } else { cov.matched("np-cover").matched_motion(th::FLIGHT_CLOSE).animated_changes().motion(th::FLIGHT_CLOSE) }
         };
 
         let text_max_w = (stage_w - (48.0 * u).clamp(24.0, 64.0)).clamp(200.0, 460.0);
-        let title_style = TextStyle::new(title_sz, 650.0).family(th::SANS).tracking(-0.35).lh(title_lh);
-        let track_title = row()
+        let title_style = TextStyle::new(title_sz, 650.0).family(th::SANS).tracking(-0.4).lh(title_lh);
+        let album_id = t.albums.first().map(|a| a.id.clone());
+        let mut track_title = row()
             .key("hm-track-title")
-            .role("button")
-            .label(t.full_title())
             .max_w(text_max_w)
-            .px(8.0)
-            .py(1.0)
-            .radius(10.0)
+            .px(14.0)
+            .py(4.0)
+            .radius(12.0)
             .center()
-            .cursor(Cursor::Pointer)
-            .hov(th::veil(if light { 0.055 } else { 0.085 }))
-            .press_scale(0.985)
             .transition(Transition::none())
-            .on_press(|s: &mut State| s.set_np(true))
-            .child(label(t.full_title(), title_style, th::text()).truncate().align(Align::Center).max_w(text_max_w - 16.0));
-        let track_title = recede_el(row().key("hm-title-slot").w(text_max_w).justify_center().child(kit::roll("hm-title", &t.full_title(), row().w(text_max_w).justify_center().child(track_title))), stay, 14.0);
+            .child(label(t.full_title(), title_style, th::text()).truncate().align(Align::Center).max_w(text_max_w - 28.0));
+        if let Some(id) = album_id {
+            track_title = track_title
+                .role("link")
+                .label(t.full_title())
+                .help(S::GoToAlbum.get(lang))
+                .cursor(Cursor::Pointer)
+                .hov(th::glass_hover())
+                .on_press(move |s: &mut State| s.go(Page::Album(id.clone())))
+                .glow_press(12.0);
+        }
+        let title_slot = row()
+            .key("hm-title-slot")
+            .w(text_max_w)
+            .h(title_lh + 8.0)
+            .justify_center()
+            .items_center()
+            .child(kit::roll("hm-title", &t.full_title(), row().w(text_max_w).justify_center().child(track_title)));
 
         let art_style = TextStyle::new(art_sz, 450.0).family(th::SANS).lh(art_lh);
-        let artists_line = if t.artists.is_empty() {
+        let artists_slot = if t.artists.is_empty() {
             el().h(art_lh)
         } else {
             let raw_w = kit::measure_w(&t.artists_line(), art_style).ceil() + 4.0;
@@ -486,27 +512,36 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
                 .items_center()
                 .transition(Transition::none())
                 .child(kit::artists_row_in_width(s, &t.artists, art_style, false, "hm-art", th::text().alpha(0.76), art_w, true));
-            recede_el(row().key("hm-art-slot").w(text_max_w).h(art_lh).justify_center().child(kit::roll("hm-art", &t.artists_line(), inner)), stay, 16.0)
+            row().key("hm-art-slot").w(text_max_w).h(art_lh).justify_center().child(kit::roll("hm-art", &t.artists_line(), inner))
         };
+        let meta_block = recede_el(col().key("hm-meta-slot").w(text_max_w).items_center().child(title_slot).child(artists_slot.mt(art_mt)), stay, 14.0);
 
         let play_pill = row()
             .key("hero-go")
             .role("button")
             .label(if playing { S::Pause.get(lang) } else { S::Play.get(lang) })
+            .help(if playing { S::Pause.get(lang) } else { S::Play.get(lang) })
             .w(play_s)
             .h(play_s)
             .radius(play_s * 0.5)
             .center()
-            .fill(play_bg)
+            .hov(cell_hov)
             .cursor(Cursor::Pointer)
-            .press_scale(0.93)
+            .glow_press(play_s * 0.5)
             .on_press(go)
             .child(play_glyph);
 
         let bad = t.clone();
         let like_t = t.clone();
         let liked = s.is_liked(&t.id);
-        let dislike_b = bar_icon("hm-dislike", &ni::DISLIKE, ic_sm, th::text().alpha(0.86), S::Dislike.get(lang)).on_press(move |s: &mut State| s.dislike(&bad));
+        let disliked = s.is_disliked(&t.id);
+        let dislike_col = if disliked { th::rgb(0xef5350) } else { th::text().alpha(0.86) };
+        let mut dislike_b = bar_icon("hm-dislike", &ni::DISLIKE, ic_sm, dislike_col, S::Dislike.get(lang))
+            .checked(disliked)
+            .on_press(move |s: &mut State| s.toggle_dislike(&bad));
+        if disliked {
+            dislike_b = dislike_b.fill(th::rgba(0xef5350, 0.16));
+        }
         let like_glyph = kit::swap_glyph(
             format!("hm-like-{}-{liked}", t.id),
             icon(if liked { &ni::HEART_FILL } else { &ni::HEART }, ic_sm).color(if liked { th::rgb(0xff4f70) } else { th::text().alpha(0.86) }),
@@ -526,7 +561,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             .center()
             .cursor(Cursor::Pointer)
             .hov(cell_hov)
-            .press_scale(th::PRESS)
+            .glow_press(btn_s * 0.5)
             .on_press(move |s: &mut State| {
                 let liking = !s.is_liked(&like_t.id);
                 s.toggle_like(&like_t);
@@ -540,7 +575,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
         if s.burst_on && s.burst_track == t.id {
             like_b = like_b.child(
                 el().key("hm-burst")
-                    .fx(crate::fx::SPARKLES)
+                    .fx(fx::SPARKLES)
                     .fx_data([s.like_burst as f32, 14.0, 6.0, 0.0])
                     .fx_bleed(40.0)
                     .absolute(0.0, 0.0)
@@ -552,52 +587,115 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
         let more_b = bar_icon("hm-more", &ni::MORE, ic_sm, th::text().alpha(0.86), S::More.get(lang))
             .on_press(|s: &mut State| s.open_player_menu(rune::PopupAnchor::Key("hm-more".into())));
 
+        // Slim progress line recessed cleanly along the top rounded edge of the minimalist pill.
+        let seek_inset = (deck_r * 0.68).round();
+        let seek_w = (deck_w - 2.0 * seek_inset).max(110.0).round();
         let frac = if s.player.dur_ms > 0 { (s.player.pos_ms as f32 / s.player.dur_ms as f32).clamp(0.0, 1.0) } else { 0.0 };
         let (fill_live, thumb_live) = s.update_home_seek_live(seek_w, frac);
-        let thumb_rest = if s.scrubbing { 1.0 } else { 0.0 };
-        let seek_bar = el()
+        let (glow_blur, glow_col) = if light {
+            (5.0, th::rgba(0x1c1c1b, 0.14))
+        } else {
+            (8.0, th::rgba(0xffffff, 0.44))
+        };
+        let seek_tip = (stay > 0.5).then(|| dock::seek_time_tip(s, "hm-seek", seek_w, -32.0)).flatten();
+        let buf_frac = if s.player.loading { 0.0 } else { s.player.buffered_frac.clamp(0.0, 1.0).max(frac) };
+        let buf_w = (seek_w * buf_frac).round();
+        let hover_w = s.seek_hover.and_then(|(k, _, lx)| (k == "hm-seek").then_some(lx.clamp(0.0, seek_w).round()));
+        let mut hm_track = el()
+            .key("hm-seek-track")
+            .absolute(seek_inset, 0.0)
+            .w(seek_w)
+            .h(2.5)
+            .radius(1.25)
+            .fill(th::veil(if light { 0.14 } else { 0.16 }))
+            .transition(Transition::none());
+        if buf_w > 1.0 {
+            hm_track = hm_track.child(
+                el().key("hm-seek-buf")
+                    .absolute(0.0, 0.0)
+                    .w(buf_w)
+                    .h(2.5)
+                    .radius(1.25)
+                    .fill(th::veil(if light { 0.16 } else { 0.18 }))
+                    .transition(Transition::none()),
+            );
+        }
+        if let Some(hw) = hover_w
+            && hw > 1.0
+        {
+            hm_track = hm_track.child(
+                el().key("hm-seek-preview")
+                    .absolute(0.0, 0.0)
+                    .w(hw)
+                    .h(2.5)
+                    .radius(1.25)
+                    .fill(th::text().alpha(0.32))
+                    .transition(Transition::none()),
+            );
+        }
+        hm_track = hm_track.child(el().key("hm-seek-fill").radius(1.25).fill(th::text().alpha(0.95)).shadow(0.0, glow_blur, glow_col).live_rect(fill_live).transition(Transition::none()));
+        let clipped_seek = el()
+            .key("hm-seek-clip")
+            .absolute(0.0, 0.0)
+            .w(deck_w)
+            .h(deck_h)
+            .clip_rounded(deck_r)
+            .transition(Transition::none())
+            .child(hm_track);
+        let thumb_show = s.scrubbing || hover_w.is_some();
+        let seek_hit = el()
             .key("hm-seek")
             .role("slider")
-            .absolute(seek_inset, -4.5)
+            .absolute(seek_inset, -5.0)
             .w(seek_w)
-            .h(12.0)
+            .h(14.0)
             .cursor(Cursor::Pointer)
             .transition(Transition::none())
-            .hov_group()
             .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut Tx| {
                 let f = if d.w > 0.0 { (d.x / d.w).clamp(0.0, 1.0) } else { 0.0 };
                 let up = d.phase == Phase::Up;
                 s.scrubbing = !up;
+                s.seek_hover = if up { None } else { Some(("hm-seek", f, d.x.clamp(0.0, d.w))) };
                 s.player.pos_ms = (f as f64 * s.player.dur_ms as f64) as u64;
                 s.sync_lives();
                 if up {
                     s.seek_frac(f);
                 }
             })
-            .child(
-                el().key("hm-seek-track")
-                    .absolute(0.0, 4.0)
+            .on_pointer_move_local(|s: &mut State, p: rune::PointerEvent, _tx: &mut Tx| {
+                if p.w > 1.0 {
+                    let f = (p.x / p.w).clamp(0.0, 1.0);
+                    let lx = p.x.clamp(0.0, p.w);
+                    let changed = s.seek_hover.is_none_or(|(k, _, px)| k != "hm-seek" || (px - lx).abs() >= 1.0);
+                    if changed {
+                        s.seek_hover = Some(("hm-seek", f, lx));
+                    }
+                }
+            })
+            .on_hover_change(|s: &mut State, over: bool, _tx: &mut Tx| {
+                if !over && !s.scrubbing && s.seek_hover.is_some_and(|(k, _, _)| k == "hm-seek") {
+                    s.seek_hover = None;
+                }
+            })
+            .children(thumb_show.then(|| {
+                el().key("hm-seek-thumb-band")
+                    .absolute(0.0, 2.0)
                     .w(seek_w)
-                    .h(2.5)
-                    .radius(1.25)
-                    .fill(th::veil(if light { 0.14 } else { 0.22 }))
-                    .hov(th::veil(if light { 0.24 } else { 0.34 }))
+                    .h(8.0)
                     .transition(Transition::none())
-                    .child(el().key("hm-seek-fill").radius(1.25).fill(th::text().alpha(0.92)).live_rect(fill_live).transition(Transition::none())),
-            )
-            .child(el().key("hm-seek-thumb").radius(4.0).fill(th::text()).live_rect(thumb_live).gop(thumb_rest, 1.0).transition(Transition::none()));
+                    .child(el().key("hm-seek-thumb").radius(4.0).fill(th::text()).shadow(0.0, glow_blur, glow_col).live_rect(thumb_live).transition(Transition::none()))
+            }))
+            .children(seek_tip);
 
-        let control_pill = row()
-            .key("hm-control-bar")
-            .w(bar_w)
-            .h(bar_h)
-            .px(bar_px)
+        let mut transport_row = row()
+            .key("hm-transport-row")
+            .w_full()
+            .h_full()
+            .px(deck_px)
+            .pt(2.0)
             .gap(2.0)
-            .radius(bar_h * 0.5)
             .items_center()
             .justify_center()
-            .fill(bar_bg)
-            .border(1.0, bar_border)
             .child(vol_btn)
             .child(dislike_b)
             .child(divider())
@@ -607,18 +705,28 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             .child(divider())
             .child(like_b)
             .child(more_b);
+        if stay < 0.999 {
+            transport_row = transport_row.opacity(stay);
+        }
 
-        let controls_wrap = recede_el(
-            el().key("hm-controls-wrap").w(bar_w).h(bar_h).transition(Transition::none()).child(control_pill).child(seek_bar),
-            stay,
-            20.0,
-        );
+        let deck = el()
+            .key("hm-control-bar")
+            .w(deck_w)
+            .h(deck_h)
+            .radius(deck_r)
+            .offset(0.0, (1.0 - stay) * 20.0)
+            .transition(Transition::none())
+            .instant_changes()
+            .on_any_press(|s: &mut State, btn, p, _| s.absorb_ripple(btn, p))
+            .child(kit::glass_alpha(Glass::Dock, deck_r, stay))
+            .child(clipped_seek)
+            .child(transport_row)
+            .child(seek_hit);
 
         stage_content = stage_content
             .child(cover.mt(cover_mt))
-            .child(track_title.mt(title_mt))
-            .child(artists_line.mt(art_mt))
-            .child(controls_wrap.mt(bar_mt));
+            .child(meta_block.mt(title_mt))
+            .child(deck.mt(bar_mt));
     } else {
         let idle_ic = even(72.0 * u, 48.0, 84.0);
         let idle_art = if let Some(w) = selected_wheel
@@ -642,27 +750,32 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             .radius(play_s * 0.5)
             .center()
             .fill(play_bg)
+            .hov(play_bg.alpha(0.90))
             .cursor(Cursor::Pointer)
-            .press_scale(0.95)
+            .glow_press_solid(play_s * 0.5)
             .on_press(go)
             .child(play_glyph)
             .child(label(S::Listen.get(lang), TextStyle::new((14.5 * u).clamp(12.5, 16.0), 650.0).family(th::SANS).lh(20.0), play_fg));
 
-        let control_bar = row()
-            .key("hm-control-bar")
-            .h(bar_h)
-            .px(bar_px)
+        let idle_inner = row()
+            .h(deck_h)
+            .px(deck_px)
             .gap(2.0)
-            .radius(bar_h * 0.5)
             .items_center()
             .justify_center()
-            .fill(bar_bg)
-            .border(1.0, bar_border)
             .child(vol_btn)
             .child(divider())
             .child(prev_btn)
             .child(listen_pill.mx(play_mx))
             .child(next_btn);
+        let control_bar = el()
+            .key("hm-control-bar")
+            .h(deck_h)
+            .radius(deck_r)
+            .transition(Transition::none())
+            .on_any_press(|s: &mut State, btn, p, _| s.absorb_ripple(btn, p))
+            .child(kit::glass_alpha(Glass::Dock, deck_r, 1.0))
+            .child(idle_inner);
 
         stage_content = stage_content
             .child(idle_art)
@@ -670,36 +783,32 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             .child(control_bar.mt((28.0 * u).clamp(18.0, 34.0).round()));
     }
 
-    let stage = el().key("hm-stage").w(stage_w).h(stage_h).transition(Transition::none()).on_hover_change(garden_hover("wave")).child(stage_content);
+    let stage = el().key("hm-stage").w(stage_w).h(stage_h).transition(Transition::none()).child(stage_content);
 
     // ---- right infinitely-looping Yandex Music wave wheel --------------------------------------
     let ic_box = even(72.0 * arc_u, 48.0, 78.0);
     let pitch = (stage_h / 7.2).clamp(80.0, 102.0).round();
     let item_h = (ic_box + 8.0).max(60.0);
     let center_y = stage_h * 0.5;
+    let half_h = (stage_h * 0.5).max(200.0);
     let arc_pos = s.wave_arc;
     let vis_span = (stage_h / (2.0 * pitch) + 1.35).max(3.5);
     let fade_edge = (stage_h * 0.14).clamp(56.0, 116.0).round();
 
-    let arc_enter = if crate::fx::cpu_mode() {
-        Transition::none()
-    } else {
-        Transition::asymmetric(Transition::offset(18.0, 0.0), Transition::none()).springs(th::PAGE_IN)
-    };
     let mut arc = el()
         .key("hm-arc")
         .w(arc_w)
         .h(stage_h)
         .offset(26.0 * recede, 0.0)
         .clip_fade(0.0, fade_edge, 0.0, fade_edge)
-        .transition(arc_enter)
+        .transition(Transition::none())
         .on_wheel(move |s: &mut State, e: rune::WheelEvent, tx: &mut Tx| {
             if e.mods.ctrl || e.mods.cmd || e.dy == 0.0 || e.dx.abs() > e.dy.abs() {
                 return false;
             }
             let delta = if e.precise { -e.dy / 64.0 } else { -(e.dy / 40.0).clamp(-1.5, 1.5) * 0.9 };
             s.wave_arc_to += delta;
-            if s.settings.reduce_motion || crate::fx::cpu_mode() {
+            if s.settings.reduce_motion || fx::cpu_mode() {
                 s.wave_arc = s.wave_arc_to;
                 s.wave_arc_vel = 0.0;
             } else {
@@ -708,8 +817,17 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             true
         });
 
-    let pad_l = (arc_w * 0.06).clamp(8.0, 36.0).round();
-    let curve = (32.0 * arc_u).clamp(14.0, 40.0);
+    // Viewport-normalized parabolic arc so top and bottom items curve continuously at every
+    // window height (including tall 1080p/1440p/4K screens) instead of flattening vertically.
+    let pad_l = (arc_w * 0.045).clamp(8.0, 26.0).round();
+    let curve = (arc_w * 0.145).clamp(24.0, 72.0).round();
+    let arc_x = |rel: f32| -> (f32, f32) {
+        let ny = (rel * pitch) / half_h;
+        let bow = 1.0 - ny * ny;
+        let x = (pad_l + curve * bow).max(4.0).round();
+        let focus = (1.0 - ny.abs().min(1.0)).powf(1.15);
+        (x, focus)
+    };
     let item_gap = (16.0 * arc_u).clamp(11.0, 20.0).round();
     let accent_yellow = if light { th::rgb(0xc07a00) } else { th::rgb(0xffdc4e) };
     let total_waves = s.wheel_waves.len();
@@ -717,12 +835,12 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
     if show_bones {
         const NAME_FRACS: [f32; 7] = [0.68, 0.56, 0.74, 0.50, 0.64, 0.72, 0.54];
         const SUB_FRACS: [f32; 7] = [0.0, 0.34, 0.0, 0.38, 0.30, 0.0, 0.36];
-        for (i, offset) in (-3isize..=3).enumerate() {
+        let half_b = (vis_span.ceil() as isize).min(6);
+        for offset in -half_b..=half_b {
+            let i = offset.rem_euclid(NAME_FRACS.len() as isize) as usize;
             let rel = offset as f32;
-            let norm = (rel / 3.4).clamp(-1.35, 1.35);
-            let x = (pad_l + curve * (1.0 - (norm * norm).min(1.0))).round();
+            let (x, focus) = arc_x(rel);
             let y = (center_y + rel * pitch - item_h * 0.5).round();
-            let focus = (1.0 - (rel.abs() / 3.4).min(1.0)).powf(1.15);
             let edge_op = (1.0 - (rel.abs() / vis_span).powf(2.4)).clamp(0.0, 1.0);
             let ic_side = ((ic_box - 6.0) + 6.0 * focus).round().max(42.0);
             let row_w = (arc_w - x - 10.0).max(120.0);
@@ -738,7 +856,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             }
             text_bones = text_bones.child(el().w_frac(NAME_FRACS[i]).h(14.0).radius(7.0).fill(kit::bone_fill()));
             let bone_row = row()
-                .key(format!("hm-arc-bone-{i}"))
+                .key(format!("hm-arc-bone-{offset}"))
                 .absolute(x, y)
                 .w(row_w)
                 .h(item_h)
@@ -763,11 +881,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             }
             let idx = slot.rem_euclid(n) as usize;
             let w = &s.wheel_waves[idx];
-            let norm = (rel / 3.4).clamp(-1.35, 1.35);
-            // Gentle rightward bow cradling the left wave's circular silhouette.
-            let x = (pad_l + curve * (1.0 - (norm * norm).min(1.0))).round();
-            let y = (center_y + rel * pitch - item_h * 0.5).round();
-            let focus = (1.0 - (rel.abs() / 3.4).min(1.0)).powf(1.15);
+            let (x, focus) = arc_x(rel);
             let edge_op = (1.0 - (rel.abs() / vis_span).powf(2.4)).clamp(0.0, 1.0);
             let ic_side = ((ic_box - 6.0) + 6.0 * focus).round().max(42.0);
             let fs = (17.0 * arc_u).clamp(13.5, 19.0).round();
@@ -776,7 +890,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
 
             let key_id = w.key();
             let chosen = s.wave_choice == key_id && (wave_on || !has_track);
-            let is_shake = w.control_accent;
+            let is_shake = w.control_accent || w.name.contains("Встряхнуть");
             let icon_el = if w.cover.is_some() {
                 let r = if w.round { ic_side * 0.5 } else { 10.0 };
                 kit::wheel_art(s, w.cover.as_deref(), ic_side, r)
@@ -799,7 +913,7 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             } else {
                 th::text().alpha(0.84 + 0.16 * focus)
             };
-            let text_el = if !w.description.is_empty() {
+            let text_el = if !w.description.is_empty() && !is_shake {
                 let desc_sz = (13.0 * arc_u).clamp(10.5, 14.0);
                 let desc_style = TextStyle::new(desc_sz, 520.0).family(th::SANS).lh(desc_sz + 3.0);
                 let desc_col = th::text().alpha(0.50);
@@ -816,25 +930,28 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
 
             let item_op = (if chosen { edge_op.max(0.65) } else { edge_op }) * stay;
             let click_id = key_id;
+            let row_h = item_h + 10.0;
+            let row_y = (center_y + rel * pitch - row_h * 0.5).round();
             let item = row()
                 .key(format!("hm-arc-{}-{slot}", s.wheel_gen))
                 .role("button")
                 .label(w.name.as_str())
                 .checked(chosen)
-                .absolute(x, y)
+                .absolute(x, row_y)
                 .w(row_w)
-                .h(item_h)
-                .px(4.0)
+                .h(row_h)
+                .px(12.0)
                 .gap(item_gap)
+                .radius(18.0)
                 .items_center()
                 .opacity(item_op)
                 .cursor(Cursor::Pointer)
-                .press_scale(0.98)
+                .hov(th::glass_hover())
                 .transition(Transition::none())
-                .on_hover_change(garden_hover("arc"))
+                .instant_changes()
                 .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                     s.wave_arc_to = slot as f32;
-                    if s.settings.reduce_motion || crate::fx::cpu_mode() {
+                    if s.settings.reduce_motion || fx::cpu_mode() {
                         s.wave_arc = s.wave_arc_to;
                         s.wave_arc_vel = 0.0;
                     } else {
@@ -846,8 +963,9 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
                         start_wave_with(s, &click_id);
                     }
                 })
-                .child(el().w(ic_box).h(ic_box).center().child(icon_el))
-                .child(text_el);
+                .child(el().key("arc-ic").w(ic_box).h(ic_box).center().transition(Transition::none()).child(icon_el))
+                .child(text_el.key("arc-txt"))
+                .glow_press(18.0);
 
             arc = arc.child(item);
         }
@@ -861,12 +979,13 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
             .absolute(pad_l + curve, (center_y - item_h * 0.5).round())
             .w((arc_w - pad_l - curve - 10.0).max(120.0))
             .h(item_h)
-            .px(4.0)
+            .px(8.0)
             .gap(item_gap)
+            .radius(16.0)
             .items_center()
             .opacity(stay)
             .cursor(Cursor::Pointer)
-            .press_scale(0.98)
+            .glow_press(16.0)
             .on_press(|s: &mut State| start_wave_with(s, "onyourwave"))
             .child(el().w(ic_box).h(ic_box).center().child(kit::wave_glyph((ic_box * 0.56).round(), accent_yellow)))
             .child(label(S::WaveTitle.get(lang), label_style, accent_yellow).truncate().min_w(0.0));
@@ -883,28 +1002,36 @@ pub(super) fn garden(s: &State, cw: f32, h: f32) -> El {
         .child(stage)
         .child(arc);
 
-    let mini_corner = recede_el(
-        row()
-            .key("hm-mini")
-            .role("button")
-            .label(S::MiniPlayer.get(lang))
-            .help(S::MiniPlayer.get(lang))
-            .checked(s.mini_open)
-            .pin(None, None, Some(20.0), Some(20.0))
-            .w(38.0)
-            .h(38.0)
-            .radius(19.0)
-            .center()
-            .fill(chip_bg)
-            .border(1.0, chip_border)
-            .cursor(Cursor::Pointer)
-            .hov(cell_hov)
-            .press_scale(th::PRESS)
-            .on_press(|s: &mut State| s.toggle_mini_player())
-            .child(icon(&ni::MINI, 17.0).color(if s.mini_open { s.pal().accent } else { th::text().alpha(0.78) })),
-        stay,
-        14.0,
-    );
+    let mini_color = if s.mini_open { s.pal().accent } else { th::text().alpha(0.82) };
+    let mini_icon = icon(&ni::MINI, 17.0).color(mini_color.alpha(mini_color.a * stay));
+    let mini_corner = row()
+        .key("hm-mini")
+        .role("button")
+        .label(S::MiniPlayer.get(lang))
+        .help(S::MiniPlayer.get(lang))
+        .checked(s.mini_open)
+        .pin(None, None, Some(20.0), Some(20.0))
+        .w(38.0)
+        .h(38.0)
+        .radius(19.0)
+        .offset(0.0, (1.0 - stay) * 14.0)
+        .center()
+        .cursor(Cursor::Pointer)
+        .hov(cell_hov)
+        .transition(Transition::none())
+        .instant_changes()
+        .on_press(|s: &mut State| s.toggle_mini_player())
+        .child(kit::glass_alpha(Glass::Chip, 19.0, stay))
+        .glow_press(19.0)
+        .child(mini_icon);
 
-    el().key("garden").w_full().h(stage_h).transition(Transition::none()).child(aura).child(foreground).child(mini_corner)
+    let covered = np_t >= 0.92;
+    let mut root = el().key("garden").w_full().h(stage_h).transition(Transition::none());
+    if !covered {
+        root = root.child(aura);
+        if fx::glass_enabled() {
+            root = root.child(kit::snapshot().key("hm-snap"));
+        }
+    }
+    root.child(foreground).child(mini_corner)
 }

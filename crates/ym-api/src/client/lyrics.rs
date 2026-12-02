@@ -19,47 +19,94 @@ const SPICY_API: &str = "https://api.spicylyrics.org";
 const MXM_API: &str = "https://apic-desktop.musixmatch.com/ws/1.1";
 const MXM_APP_ID: &str = "web-desktop-app-v1.0";
 const MXM_COOKIE: &str = "x-mxm-token-guid=";
+/// Tight per-request cap for foreign lyrics hosts so blocked endpoints never stall playback without VPN.
+const FOREIGN_TIMEOUT: Duration = Duration::from_secs(3);
+/// Cooldown after a foreign lyrics host fails due to transport/timeout (e.g. blocked without VPN).
+const BLOCK_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 
 impl Client {
-    /// Fetches lyrics across all configured providers, preferring word-synced, then line-synced,
-    /// then plain text:
-    /// 1. lrc.red (word-synced TTML when enabled)
-    /// 2. Spicy Lyrics (`api.spicylyrics.org`: syllable-synced or line-synced)
-    /// 3. Yandex Music (`LRC` signed endpoint, with `TEXT` kept as a plain fallback)
-    /// 4. Musixmatch (`macro.subtitles.get`: richsync word-synced, LRC subtitles, or plain)
-    /// 5. LRCLIB (LRC synced or plain)
+    fn provider_blocked(&self, name: &'static str) -> bool {
+        let now = Instant::now();
+        let guard = self.inner.blocked_until.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.get(name).is_some_and(|&until| now < until)
+    }
+
+    fn mark_provider_blocked(&self, name: &'static str) {
+        let mut guard = self.inner.blocked_until.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.insert(name, Instant::now() + BLOCK_COOLDOWN);
+    }
+
+    /// Fetches lyrics prioritizing Yandex Music (works natively without VPN), while racing
+    /// reachable external word-synced providers in parallel with tight timeouts and automatic
+    /// cooldown on unreachable/blocked hosts:
+    /// 1. Yandex Music (`LRC` signed endpoint) concurrently with optional word-sync providers
+    ///    (`lrc.red`, Spicy Lyrics, Musixmatch) when reachable
+    /// 2. Yandex Music plain `TEXT` fallback concurrently with reachable LRCLIB
     pub async fn lyrics(&self, track: &Track) -> Result<Lyrics> {
         let mut best_synced: Option<Lyrics> = None;
         let mut best_plain: Option<Lyrics> = None;
+        let want_word = self.inner.lrcred_ua.read().unwrap_or_else(PoisonError::into_inner).is_some();
 
-        // 1. lrc.red (word-synced)
-        if let Some(found) = self.lrcred_lyrics(track).await
-            && let Some(done) = accept_lyrics(found, &mut best_synced, &mut best_plain)
-        {
-            return Ok(done);
-        }
+        let ym_lrc_fut = async {
+            if self.has_token() && !track.id.is_empty() {
+                self.yandex_lyrics(&track.id, "LRC").await.ok().flatten()
+            } else {
+                None
+            }
+        };
 
-        // 2. Spicy Lyrics (syllable/word-synced or line-synced)
-        if let Some(found) = self.spicy_lyrics(track).await
-            && let Some(done) = accept_lyrics(found, &mut best_synced, &mut best_plain)
-        {
-            return Ok(done);
-        }
+        let any_foreign_word = want_word && (!self.provider_blocked("lrcred") || !self.provider_blocked("spicy") || !self.provider_blocked("mxm"));
 
-        // 3. Yandex Music (synced LRC first; keep plain TEXT only as fallback)
-        if self.has_token()
-            && !track.id.is_empty()
-            && let Ok(Some(found)) = self.yandex_lyrics(&track.id, "LRC").await
-            && let Some(done) = accept_lyrics(found, &mut best_synced, &mut best_plain)
-        {
-            return Ok(done);
-        }
+        if any_foreign_word {
+            let word_fut = async {
+                let (lrcred, spicy, mxm) = tokio::join!(
+                    self.lrcred_lyrics(track),
+                    self.spicy_lyrics(track),
+                    self.musixmatch_lyrics(track),
+                );
+                (lrcred, spicy, mxm)
+            };
+            tokio::pin!(ym_lrc_fut);
+            tokio::pin!(word_fut);
 
-        // 4. Musixmatch (richsync word-synced, LRC synced, or plain)
-        // Even if Yandex already gave line-synced LRC, Musixmatch richsync can upgrade it to
-        // word-synced; if we already have synced lyrics from Yandex, keep the probe brief.
-        let mxm_timeout = if best_synced.is_some() { Duration::from_secs(3) } else { Duration::from_secs(8) };
-        if let Ok(Some(found)) = tokio::time::timeout(mxm_timeout, self.musixmatch_lyrics(track)).await
+            let (ym_res, ext_res) = tokio::select! {
+                ym = &mut ym_lrc_fut => {
+                    // Yandex answered first: if we already have synced lyrics, give foreign
+                    // word-sync providers at most 1.2s to upgrade to word-synced, else wait up to 2.5s.
+                    let grace = if ym.as_ref().is_some_and(|l| l.synced || l.instrumental) {
+                        Duration::from_millis(1200)
+                    } else {
+                        Duration::from_millis(2500)
+                    };
+                    let ext = tokio::time::timeout(grace, &mut word_fut).await.ok();
+                    (ym, ext)
+                }
+                ext = &mut word_fut => {
+                    if ext.0.as_ref().is_some_and(|l| l.word_synced)
+                        || ext.1.as_ref().is_some_and(|l| l.word_synced)
+                        || ext.2.as_ref().is_some_and(|l| l.word_synced)
+                    {
+                        (None, Some(ext))
+                    } else {
+                        let ym = ym_lrc_fut.await;
+                        (ym, Some(ext))
+                    }
+                }
+            };
+
+            if let Some((lrcred, spicy, mxm)) = ext_res {
+                for found in [lrcred, spicy, mxm].into_iter().flatten() {
+                    if let Some(done) = accept_lyrics(found, &mut best_synced, &mut best_plain) {
+                        return Ok(done);
+                    }
+                }
+            }
+            if let Some(found) = ym_res
+                && let Some(done) = accept_lyrics(found, &mut best_synced, &mut best_plain)
+            {
+                return Ok(done);
+            }
+        } else if let Some(found) = ym_lrc_fut.await
             && let Some(done) = accept_lyrics(found, &mut best_synced, &mut best_plain)
         {
             return Ok(done);
@@ -69,8 +116,24 @@ impl Client {
             return Ok(synced);
         }
 
-        // 5. LRCLIB (line-synced or plain)
-        if let Ok(Some(found)) = self.lrclib(track).await {
+        // No synced lyrics yet: fetch Yandex plain TEXT and reachable LRCLIB concurrently.
+        let ym_text_fut = async {
+            if self.has_token() && !track.id.is_empty() {
+                self.yandex_lyrics(&track.id, "TEXT").await.ok().flatten()
+            } else {
+                None
+            }
+        };
+        let lrclib_fut = async {
+            if !self.provider_blocked("lrclib") {
+                tokio::time::timeout(FOREIGN_TIMEOUT, self.lrclib(track)).await.ok().and_then(Result::ok).flatten()
+            } else {
+                None
+            }
+        };
+
+        let (ym_text, lrc_res) = tokio::join!(ym_text_fut, lrclib_fut);
+        if let Some(found) = lrc_res {
             if let Some(done) = accept_lyrics(found, &mut best_synced, &mut best_plain) {
                 return Ok(done);
             }
@@ -78,24 +141,20 @@ impl Client {
                 return Ok(synced);
             }
         }
-
-        // 6. Yandex Music plain TEXT fallback
-        if best_plain.is_none()
-            && self.has_token()
-            && !track.id.is_empty()
-            && let Ok(Some(found)) = self.yandex_lyrics(&track.id, "TEXT").await
-        {
+        if let Some(found) = ym_text {
             let _ = accept_lyrics(found, &mut best_synced, &mut best_plain);
         }
 
-        Ok(best_plain.unwrap_or_default())
+        Ok(best_synced.or(best_plain).unwrap_or_default())
     }
 
     // ---- lrc.red ----------------------------------------------------------------------------------------
 
-    /// lrc.red's word-timed lyrics, or `None` (off, no match, or any failure: the other sources
-    /// are the fallback, so nothing here is worth an error).
+    /// lrc.red's word-timed lyrics, or `None` (off, blocked, no match, or any failure).
     async fn lrcred_lyrics(&self, track: &Track) -> Option<Lyrics> {
+        if self.provider_blocked("lrcred") {
+            return None;
+        }
         let ua = self.inner.lrcred_ua.read().unwrap_or_else(PoisonError::into_inner).clone()?;
         if track.title.is_empty() || track.id.is_empty() {
             return None;
@@ -104,13 +163,17 @@ impl Client {
             return seen.clone();
         }
         let found = self.lrcred_lookup(track, &ua).await;
-        // A transport failure is not an answer: only remember what lrc.red actually said.
-        if let Ok(found) = &found {
-            let mut seen = self.inner.lrcred_seen.lock().unwrap_or_else(PoisonError::into_inner);
-            if seen.len() >= LRCRED_SEEN_MAX {
-                seen.clear();
+        match &found {
+            Ok(found) => {
+                let mut seen = self.inner.lrcred_seen.lock().unwrap_or_else(PoisonError::into_inner);
+                if seen.len() >= LRCRED_SEEN_MAX {
+                    seen.clear();
+                }
+                seen.insert(track.id.clone(), found.clone());
             }
-            seen.insert(track.id.clone(), found.clone());
+            Err(_) => {
+                self.mark_provider_blocked("lrcred");
+            }
         }
         found.ok().flatten()
     }
@@ -133,7 +196,7 @@ impl Client {
 
     /// `Ok(None)` for 404 and the like; errors only for transport failures.
     async fn lrcred_get(&self, ua: &str, path: &str, query: &[(&str, &str)]) -> Result<Option<Vec<u8>>> {
-        let resp = self.inner.http.get(format!("{LRCRED}{path}")).query(query).header(USER_AGENT, ua).timeout(Duration::from_secs(15)).send().await?;
+        let resp = self.inner.http.get(format!("{LRCRED}{path}")).query(query).header(USER_AGENT, ua).timeout(FOREIGN_TIMEOUT).send().await?;
         if !resp.status().is_success() {
             return Ok(None);
         }
@@ -143,6 +206,9 @@ impl Client {
     // ---- Spicy Lyrics (developers.spicylyrics.org) ------------------------------------------------------
 
     async fn spicy_lyrics(&self, track: &Track) -> Option<Lyrics> {
+        if self.provider_blocked("spicy") {
+            return None;
+        }
         let title = track.title.trim();
         let artist = track.primary_artist().trim();
         if title.is_empty() {
@@ -172,11 +238,14 @@ impl Client {
     }
 
     async fn spicy_get(&self, path: &str, query: &[(&str, &str)], key: Option<&str>) -> Option<Value> {
-        let mut rb = self.inner.http.get(format!("{SPICY_API}{path}")).query(query).header(USER_AGENT, APP_UA).timeout(Duration::from_secs(7));
+        let mut rb = self.inner.http.get(format!("{SPICY_API}{path}")).query(query).header(USER_AGENT, APP_UA).timeout(FOREIGN_TIMEOUT);
         if let Some(k) = key {
             rb = rb.header(AUTHORIZATION, format!("Bearer {k}"));
         }
-        let resp = rb.send().await.ok()?;
+        let Ok(resp) = rb.send().await else {
+            self.mark_provider_blocked("spicy");
+            return None;
+        };
         if !resp.status().is_success() {
             return None;
         }
@@ -196,11 +265,14 @@ impl Client {
             .header(USER_AGENT, APP_UA)
             .header("X-mode", "2")
             .json(&payload)
-            .timeout(Duration::from_secs(7));
+            .timeout(FOREIGN_TIMEOUT);
         if let Some(k) = key {
             rb = rb.header(AUTHORIZATION, format!("Bearer {k}"));
         }
-        let resp = rb.send().await.ok()?;
+        let Ok(resp) = rb.send().await else {
+            self.mark_provider_blocked("spicy");
+            return None;
+        };
         if !resp.status().is_success() {
             return None;
         }
@@ -228,6 +300,9 @@ impl Client {
     // ---- Musixmatch -------------------------------------------------------------------------------------
 
     async fn musixmatch_token(&self) -> Option<String> {
+        if self.provider_blocked("mxm") {
+            return None;
+        }
         {
             let guard = self.inner.mxm_token.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some((tok, exp)) = guard.as_ref()
@@ -236,17 +311,20 @@ impl Client {
                 return Some(tok.clone());
             }
         }
-        let resp = self
+        let Ok(resp) = self
             .inner
             .http
             .get(format!("{MXM_API}/token.get"))
             .query(&[("app_id", MXM_APP_ID), ("format", "json")])
             .header(USER_AGENT, APP_UA)
             .header(COOKIE, MXM_COOKIE)
-            .timeout(Duration::from_secs(6))
+            .timeout(FOREIGN_TIMEOUT)
             .send()
             .await
-            .ok()?;
+        else {
+            self.mark_provider_blocked("mxm");
+            return None;
+        };
         if !resp.status().is_success() {
             return None;
         }
@@ -291,17 +369,20 @@ impl Client {
             query.push(("f_subtitle_length", s));
             query.push(("f_subtitle_length_max_deviation", "6"));
         }
-        let resp = self
+        let Ok(resp) = self
             .inner
             .http
             .get(format!("{MXM_API}/macro.subtitles.get"))
             .query(&query)
             .header(USER_AGENT, APP_UA)
             .header(COOKIE, MXM_COOKIE)
-            .timeout(Duration::from_secs(7))
+            .timeout(FOREIGN_TIMEOUT)
             .send()
             .await
-            .ok()?;
+        else {
+            self.mark_provider_blocked("mxm");
+            return None;
+        };
         if !resp.status().is_success() {
             return None;
         }
@@ -400,7 +481,13 @@ impl Client {
 
     /// `Ok(None)` for 404 / unparsable; errors only for transport failures.
     async fn lrclib_get(&self, path: &str, query: &[(&str, &str)]) -> Result<Option<Value>> {
-        let resp = self.inner.http.get(format!("{LRCLIB}{path}")).query(query).header(USER_AGENT, APP_UA).timeout(Duration::from_secs(15)).send().await?;
+        let resp = match self.inner.http.get(format!("{LRCLIB}{path}")).query(query).header(USER_AGENT, APP_UA).timeout(FOREIGN_TIMEOUT).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                self.mark_provider_blocked("lrclib");
+                return Err(e.into());
+            }
+        };
         if !resp.status().is_success() {
             return Ok(None);
         }

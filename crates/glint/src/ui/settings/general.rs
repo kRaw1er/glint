@@ -2,7 +2,7 @@
 
 use rune::{Color, Cursor, El, Tx, col, el, row};
 
-use super::{GROUP_R, ROW_PAD, figure, found_mark, group, item, item_enabled, item_key, segmented, toggle, toggle_enabled};
+use super::{GROUP_R, ROW_PAD, figure, found_mark, group, item, item_enabled, item_key, segmented, surface_border, surface_card, toggle, toggle_enabled};
 use crate::app::{Session, State};
 use crate::i18n::{Lang, S};
 use crate::keys::{self, Act};
@@ -10,7 +10,7 @@ use crate::store::ThemeMode;
 use crate::theme::{self as th, ACCENTS, veil};
 use crate::ui::{
     dock, icons,
-    kit::{self, Hover as _, label},
+    kit::{self, GlowPress as _, Hover as _, label},
 };
 
 fn account_card(s: &State) -> El {
@@ -45,14 +45,14 @@ fn account_card(s: &State) -> El {
         .key("set-account")
         .w_full()
         .px(ROW_PAD)
-        .py(12.0)
-        .gap(13.0)
+        .py(14.0)
+        .gap(14.0)
         .items_center()
-        .radius(GROUP_R)
-        .fill(veil(0.028))
-        .border(1.0, veil(0.055))
+        .radius(GROUP_R + 2.0)
+        .fill(surface_card())
+        .border(1.0, surface_border())
         .children(found_mark("set-account"))
-        .child(dock::account_picture(s, 44.0, &first))
+        .child(dock::account_picture(s, 46.0, &first))
         .child(info)
         .child(kit::btn_small("set-signout", S::SignOut.get(lang), Some(&icons::SIGN_OUT)).on_press(|s: &mut State| s.sign_out()))
 }
@@ -74,13 +74,13 @@ fn swatch(s: &State, i: usize) -> El {
         .label(label_text)
         .help(label_text)
         .checked(on)
-        .w(24.0)
-        .h(24.0)
-        .radius(12.0)
+        .w(26.0)
+        .h(26.0)
+        .radius(13.0)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
-        .border(1.5, if on { th::text().alpha(0.85) } else { Color::TRANSPARENT })
+        .glow_press(13.0)
+        .border(1.5, if on { th::text().alpha(0.9) } else { Color::TRANSPARENT })
         .on_press(move |s: &mut State| {
             s.settings.accent = i;
             s.mark_settings_dirty();

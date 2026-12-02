@@ -112,6 +112,7 @@ impl State {
         let start = start.min(tracks.len() - 1);
         self.playing_from = None;
         self.player.resume_ms = None;
+        self.player.wave_advance_pending = false;
         self.player.original = tracks.clone();
         self.player.source = source;
         if self.player.shuffle {
@@ -135,6 +136,7 @@ impl State {
         if self.player.index != Some(index) {
             self.player.resume_ms = None;
         }
+        self.player.wave_advance_pending = false;
         // The player shows the new track at once: its cover, title and artists don't wait for
         // the audio, which follows as soon as it has loaded.
         self.player.index = Some(index);
@@ -159,7 +161,10 @@ impl State {
         self.player.token = token;
         self.player.next = None;
         self.player.next_audio = None;
+        self.player.next_stream_data = None;
         self.player.next_loading = None;
+        self.player.stream_data = None;
+        self.player.buffered_frac = 0.0;
         if let Some(e) = &self.player.engine {
             e.unqueue();
             e.stop();
@@ -176,6 +181,7 @@ impl State {
         #[cfg(feature = "tooling")]
         if matches!(self.backend, net::Backend::Fixture(_)) {
             self.player.loading = false;
+            self.player.buffered_frac = 1.0;
             self.player.current_audio = Some(net::fixture_playing_quality(&track, self.settings.quality));
             self.remember_max_quality(track.id.clone(), net::fixture_max_quality(&track));
             return;
@@ -236,6 +242,8 @@ impl State {
         match res {
             Ok(a) => {
                 self.player.current_audio = Some(a.quality);
+                self.player.buffered_frac = a.data.buffered_frac();
+                self.player.stream_data = Some(a.data.clone());
                 if let Some(t) = self.current().cloned() {
                     if a.clean {
                         self.clean_tracks.insert(t.id.clone());
@@ -341,6 +349,7 @@ impl State {
     pub(super) fn invalidate_next(&mut self) {
         self.player.next = None;
         self.player.next_audio = None;
+        self.player.next_stream_data = None;
         self.player.next_loading = None;
         if let Some(e) = &self.player.engine {
             e.unqueue();
@@ -386,6 +395,7 @@ impl State {
         }
         let dur = self.player.queue.get(index).and_then(|t| t.duration_ms);
         if let Some(e) = &self.player.engine {
+            self.player.next_stream_data = Some(a.data.clone());
             e.enqueue(token, a.data, hint(a.ext, dur));
             self.player.next = Some((token, index));
             self.player.next_audio = Some(a.quality);
@@ -402,6 +412,8 @@ impl State {
                     self.wave_event(WaveEvent::TrackFinished, played);
                     self.player.next = None;
                     self.player.current_audio = self.player.next_audio.take();
+                    self.player.stream_data = self.player.next_stream_data.take();
+                    self.player.buffered_frac = self.player.stream_data.as_ref().map_or(1.0, ym_audio::AudioData::buffered_frac);
                     self.player.token = token;
                     self.player.index = Some(ni);
                     self.player.pos_ms = 0;

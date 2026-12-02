@@ -124,7 +124,7 @@ pub(super) struct Smooth {
 }
 
 impl Smooth {
-    const ONSET_GAP_S: f32 = 0.4;
+    const ONSET_GAP_S: f32 = 0.30;
 
     pub(super) fn new() -> Smooth {
         Smooth {

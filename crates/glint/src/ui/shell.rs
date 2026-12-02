@@ -8,7 +8,7 @@ use crate::fx::Slot as _;
 use rune::{Cursor, Cx, El, Transition, el, icon, row};
 
 use super::icons;
-use super::kit::{self, BAR_GAP, BAR_H, Hover as _, RAIL_W, TITLE_H, label};
+use super::kit::{self, BAR_GAP, BAR_H, GlowPress as _, Hover as _, RAIL_W, TITLE_H, label};
 use super::{dock, login, np, pages};
 use crate::app::{Page, Session, State};
 use crate::fx;
@@ -24,11 +24,13 @@ const PAINT_FIELD: i16 = -2;
 const PAINT_PAGE: i16 = -1;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    // The look follows the setting before anything below reads a colour.
+    // The look follows the OS setting via RUNE before anything below reads a colour.
+    s.sys_light.set(!cx.system_dark());
     th::set_light(s.is_light());
     cx.reduced_motion(s.settings.reduce_motion);
     cx.foreground(th::text());
     cx.caption_color(th::text2());
+    cx.help_look(kit::help_look(!s.is_light()));
     let measured = cx.layout_size("app");
     let [w, h] = measured.unwrap_or([1280.0, 800.0]);
     if let Some(size) = measured {
@@ -42,7 +44,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             s.resized_at.set(s.now);
         }
     }
-    fx::set_resizing(s.is_resizing());
     fx::set_effects_off(!s.shaders_active());
     s.win_w.set(w);
     // Until the GPU takes over (only when shaders are active on GPU), the launch screen covers the
@@ -76,6 +77,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let bar_on = logged_in && s.current().is_some() && !stage_home;
     let bar_vis = logged_in && s.bar_visible();
     kit::set_bar_on(bar_on);
+    kit::set_ripples(s.now, &s.ripples);
     // What the pointer is on, of the surfaces that float over the page: the page (and, under the
     // volume card, the bar) is built taking no hover while it is on one.
     let on_card = logged_in && !np_open && s.vol_visible() && (s.vol_card_hover || s.vol_bridge_hover);
@@ -89,17 +91,35 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(th::bg())
         .hover_motion_within(rune::Spring::new(0.16, 0.0), rune::Spring::new(0.24, 0.0))
-        .child(el().key("fx-pulse").absolute(0.0, 0.0).size(0.0, 0.0).live_offset(&s.fx_pulse).transition(Transition::none()))
-        .child(el().key("field").absolute(0.0, 0.0).w_full().h_full().fx(fx::FIELD).paint_order(PAINT_FIELD));
+        .child(el().key("fx-pulse").absolute(0.0, 0.0).size(0.0, 0.0).live_offset(&s.fx_pulse).transition(Transition::none()));
+    if !np_full {
+        app = app.child(el().key("field").absolute(0.0, 0.0).w_full().h_full().fx(fx::FIELD).paint_order(PAINT_FIELD));
+    }
     if logged_in {
         if !np_full {
-            // Under a player that is coming over, the page leaves at once when it is covered (its
-            // own fade out would play on top of the player).
-            let page = if np_open { pages::page(s, w, h).transition(Transition::none()) } else { pages::page(s, w, h) };
+            // Smooth critically damped page transition driven by `State::page_pop` (zero bottom-up
+            // staggered pop-in, velocity-preserving and interruptible mid-flight).
+            // Home carries its own live glass snapshot (`hm-snap`), so its foreground reads
+            // `page_pop` directly without wrapping `hm-snap` in an offscreen opacity layer.
+            let mut page = pages::page(s, w, h).transition(Transition::none());
+            let pt = s.page_pop.t.clamp(0.0, 1.0);
+            if !stage_home && !np_open && pt < 0.999 {
+                let alpha = (pt / 0.72).clamp(0.0, 1.0);
+                let alpha = alpha * alpha * (3.0 - 2.0 * alpha);
+                if s.page_dir.abs() > 0.1 {
+                    let dx = s.page_dir * (1.0 - pt) * 20.0;
+                    page = page.offset(dx, 0.0).opacity(alpha);
+                } else {
+                    let sc = 0.994 + 0.006 * pt;
+                    page = page.scale(sc).opacity(alpha);
+                }
+            }
             let page = page.paint_order(PAINT_PAGE);
-            // Skip allocating a full-window backdrop snapshot on Stage Home when no glass dock,
-            // veil, or floating menu reads it (saves ~21-42 MiB on ultrawide displays).
-            let need_snap = !stage_home || bar_vis || s.menu_visible() || s.vol_visible() || s.track_menu_visible() || s.popover_visible() || s.sheet_visible();
+            // Capture the post-page backdrop snapshot when live glass surfaces above the page need it.
+            // On Home while Now Playing is mid-glide, Home already carries `hm-snap` and the
+            // titlebar nav chips are flat, so skipping this second full-window copy cuts GPU stalls.
+            let any_overlay = bar_vis || s.menu_visible() || s.vol_visible() || s.track_menu_visible() || s.popover_visible() || s.sheet_visible();
+            let need_snap = !stage_home || any_overlay || (fx::glass_enabled() && np_t <= 0.001);
             app = app.child(page);
             if need_snap {
                 app = app.child(kit::snapshot());
@@ -150,8 +170,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else {
             smooth((np_t - 0.30) / 0.60)
         };
-        if chrome_a > 0.005 {
-            app = app.child(np_close(s, ins.leading, chrome_a, np_open)).child(np_source(s, w, h, ins.leading, ins.trailing, chrome_a, np_open, np_full));
+        if chrome_a > 0.005 && !np::compact_close(s, w, h) {
+            app = app.child(np_close(s, ins.leading, chrome_a, np_open));
         }
     }
     if logged_in && s.menu_visible() {
@@ -233,12 +253,13 @@ fn titlebar(s: &State, lead: f32, trail: f32, logged_in: bool, np: bool, np_t: f
         .pr(16.0 + trail)
         .items_center()
         .window_drag()
+        .on_any_press(|s: &mut State, btn, p, _| s.absorb_ripple(btn, p))
         // While the pointer is on it, the page scrolled under it takes no hover (`kit::set_under`).
         .on_hover_change(|s: &mut State, on: bool, _tx: &mut rune::Tx| s.over_titlebar = on);
     if logged_in && !np {
         // Back and forward, always there; one with nowhere to go is faint and takes no press.
         // Smoothly lift and settle back when Now Playing collapses.
-        let flat = s.page == Page::Home || np_t > 0.01;
+        let flat = np_t > 0.01 || !fx::glass_enabled();
         let nav_vis = (1.0 - (np_t / 0.48).clamp(0.0, 1.0)).clamp(0.0, 1.0);
         let nav_vis = nav_vis * nav_vis * (3.0 - 2.0 * nav_vis);
         let back = dock::nav_chip("back", &icons::CHEVRON_LEFT, S::Back.get(s.lang), s.can_back(), flat);
@@ -266,85 +287,43 @@ fn titlebar(s: &State, lead: f32, trail: f32, logged_in: bool, np: bool, np_t: f
 /// Name"; pressing it leads there. It is glass, as tall as the way out beside it and in the same
 /// colours, and like it comes and goes through its glass's own `hide` (`t`: how far the player is
 /// open).
-/// Unified cover-tinted frosted chip surface for Now Playing's collapse button and source pill.
-/// Uses the exact same visual layers throughout opening and settled states so the button never
-/// snaps colour late when Now Playing finishes opening.
+/// Deep obsidian liquid-glass chip surface for Now Playing's collapse button and source pill,
+/// matching the smoked dark glass and luminous rim used across the app.
 fn chip_surface(s: &State, radius: f32, alpha: f32) -> El {
     let a = alpha.clamp(0.0, 1.0);
     let is_light = th::light();
-    let base_fill = if is_light { th::bg().alpha(0.68 * a) } else { th::bg().alpha(0.32 * a) };
-    let border = th::veil(if is_light { 0.12 } else { 0.15 } * a);
-    let surface = el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(base_fill).border(1.0, border).transition(Transition::none());
-    match super::blobs::cover_tint(s.palette.wave, is_light, (if is_light { 0.10 } else { 0.18 }) * a) {
-        Some(tint) => surface.child(el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(tint)),
-        None => surface.child(el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::veil(if is_light { 0.04 } else { 0.06 } * a))),
-    }
-}
-
-const NP_CLOSE_S: f32 = 30.0;
-const NP_PILL_H: f32 = 28.0;
-const NP_PILL_STYLE: rune::TextStyle = rune::TextStyle::new(12.0, 520.0).family(th::SANS).lh(16.0);
-
-#[expect(clippy::too_many_arguments, reason = "explicit chrome layout, alpha, and interaction state")]
-fn np_source(s: &State, w: f32, h: f32, lead: f32, trail: f32, t: f32, interactive: bool, settled: bool) -> El {
-    let Some(from) = &s.playing_from else { return el() };
-    let t = t.clamp(0.0, 1.0);
-    let text = from.line_for_track(s.lang, s.current());
-    let (cover_x, cover) = np::cover_span(s, w, h);
-    let pill_y = ((TITLE_H - NP_PILL_H) * 0.5).round();
-    // Stay centered over the cover, never touching `np-close` on the left, the window caption
-    // controls on the right, or sticking out past the cover's edges.
-    let min_x = 16.0 + lead + NP_CLOSE_S + 12.0;
-    let win_right = (w - trail - 16.0).max(min_x + 80.0);
-    let left_bound = min_x.max(cover_x);
-    let right_bound = (cover_x + cover).min(win_right);
-    let mut cx = cover_x + cover * 0.5;
-    let mut half = (cx - left_bound).min(right_bound - cx);
-    if half < 60.0 {
-        cx = (min_x + win_right) * 0.5;
-        half = (win_right - min_x) * 0.5;
-    }
-    let max_pw = (half * 2.0).clamp(80.0, 236.0);
-    let overhead = 10.0 + 13.0 + 6.0 + 10.0;
-    let max_text = (max_pw - overhead).max(0.0);
-    let tw = kit::measure_w(&text, NP_PILL_STYLE).ceil().min(max_text);
-    let pw = (overhead + tw + 2.0).min(max_pw);
-    let glyph = kit::source_glyph(from, th::text().alpha(0.88 * t), 13.0);
-    let page = from.page.clone();
-    let px = (cx - pw * 0.5).round();
-    let slide = if s.is_resizing() || !settled { rune::Spring::NONE } else { th::SLIDE };
-    let mut pill = row()
-        .key("np-source")
-        .role(if page.is_some() { "link" } else { "note" })
-        .label(text.as_str())
-        .absolute(px, pill_y)
-        .w(pw)
-        .max_w(max_pw)
-        .h(NP_PILL_H)
-        .px(10.0)
-        .gap(6.0)
-        .radius(NP_PILL_H * 0.5)
-        .offset(0.0, -(1.0 - t) * 10.0)
-        .items_center()
-        .no_window_drag()
+    let base_fill = if is_light { th::rgba(0xffffff, 0.80 * a) } else { th::rgba(0x07080c, 0.82 * a) };
+    let border = if is_light { th::rgba(0x1c1c1b, 0.13 * a) } else { th::rgba(0xffffff, 0.20 * a) };
+    let surface = el()
+        .key("chip-bg")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .radius(radius)
+        .fill(base_fill)
+        .border(1.0, border)
         .transition(Transition::none())
-        .animated_changes()
-        .motion(slide)
-        .child(chip_surface(s, NP_PILL_H * 0.5, t))
-        .child(glyph)
-        .child(label(text, NP_PILL_STYLE, th::text().alpha(0.92 * t)).truncate().grow(1.0).min_w(0.0));
-    if interactive
-        && let Some(p) = page
-    {
-        pill = pill.cursor(Cursor::Pointer).hov(th::veil(0.06)).press(th::veil(0.10)).press_scale(th::PRESS).on_press(move |s: &mut State| s.go(p.clone()));
-    }
-    pill
+        .motion(rune::Spring::NONE);
+    let tint = super::blobs::cover_tint(s.palette.wave, is_light, (if is_light { 0.06 } else { 0.07 }) * a)
+        .unwrap_or_else(|| th::veil(0.03 * a));
+    surface.child(
+        el().key("chip-tint")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .radius(radius)
+            .fill(tint)
+            .transition(Transition::none())
+            .motion(rune::Spring::NONE),
+    )
 }
 
-/// Compact collapse button aligned cleanly with the title bar and Now Playing source pill.
+const NP_CLOSE_S: f32 = 36.0;
+
+/// Collapse button aligned with the title bar.
 fn np_close(s: &State, lead: f32, t: f32, interactive: bool) -> El {
     let t = t.clamp(0.0, 1.0);
-    let y = ((TITLE_H - NP_CLOSE_S) * 0.5).round();
+    let y = ((TITLE_H - NP_CLOSE_S) * 0.5).max(6.0).round();
     let mut btn = row()
         .key("np-close")
         .role("button")
@@ -360,9 +339,9 @@ fn np_close(s: &State, lead: f32, t: f32, interactive: bool) -> El {
         .transition(Transition::none())
         .motion(rune::Spring::NONE)
         .child(chip_surface(s, NP_CLOSE_S * 0.5, t))
-        .child(icon(&icons::CHEVRON_DOWN, 16.0).color(th::text().alpha(0.92 * t)));
+        .child(icon(&icons::CHEVRON_DOWN, 17.0).color(th::text().alpha(0.94 * t)));
     if interactive {
-        btn = btn.cursor(Cursor::Pointer).hov(th::veil(0.07)).press(th::veil(0.12)).press_scale(th::PRESS).on_press(|s: &mut State| s.set_np(false));
+        btn = btn.cursor(Cursor::Pointer).hov(th::glass_hover()).glow_press(NP_CLOSE_S * 0.5).on_press(|s: &mut State| s.set_np(false));
     }
     btn
 }
@@ -441,14 +420,14 @@ fn island(s: &State, w: f32) -> El {
         .w(iw)
         .h(ISLAND_H)
         .radius(ISLAND_H * 0.5)
-        .fill(th::rgb(0x000000))
-        .border(2.0, if th::light() { th::rgba(0x000000, 0.14) } else { th::rgba(0xffffff, 0.14) })
+        .fill(th::rgba(0x0a0b0f, 0.92))
+        .border(1.0, if th::light() { th::rgba(0x000000, 0.16) } else { th::rgba(0xffffff, 0.16) })
         .no_window_drag()
         .motion(ISLAND_SPRING)
         .transition(kit::pop_in(0.6, 0.0, ISLAND_IN).allow_small_scale())
         .child(line);
     if let Some(id) = say.toast {
-        pill = pill.cursor(Cursor::Pointer).press_scale(th::PRESS).on_press(move |s: &mut State| s.toasts.retain(|t| t.id != id));
+        pill = pill.cursor(Cursor::Pointer).glow_press(ISLAND_H * 0.5).on_press(move |s: &mut State| s.toasts.retain(|t| t.id != id));
     }
     row().key("island").absolute(0.0, ((TITLE_H - ISLAND_H) * 0.5).round()).w_full().h(ISLAND_H).justify_center().transition(Transition::none()).child(pill)
 }

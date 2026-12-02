@@ -8,11 +8,11 @@ use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use rune::{Align, Color, Cursor, El, Transition, Tx, col, el, row, text_input};
-use rune_kit::{ControlSize, SegmentedControl, Switch};
+use rune_kit::{ControlSize, Switch};
 
 use super::ds;
 use super::icons;
-use super::kit::{self, Hover as _, label};
+use super::kit::{self, GlowPress as _, Hover as _, label};
 use super::menu;
 use crate::app::State;
 use crate::i18n::S;
@@ -81,38 +81,60 @@ impl State {
     }
 }
 
-pub(super) const PANE_PAD: f32 = 24.0;
-pub(super) const ROW_PAD: f32 = 14.0;
-pub(super) const GROUP_R: f32 = 10.0;
+pub(super) const PANE_PAD: f32 = 28.0;
+pub(super) const ROW_PAD: f32 = 16.0;
+pub(super) const GROUP_R: f32 = 14.0;
+const MODAL_R: f32 = 22.0;
 
 const TILE: u32 = 0x121212;
 const PAPER: u32 = 0xf4f2ee;
+
+/// Pure neutral surfaces for Settings — zero blue or burgundy tint in dark mode, clean alabaster
+/// and pure white elevation in light mode.
+pub(super) fn surface_shell() -> Color {
+    th::rgb(if th::light() { 0xf6f6f5 } else { 0x0b0b0c })
+}
+
+fn surface_rail() -> Color {
+    th::rgb(if th::light() { 0xeeeeec } else { 0x070708 })
+}
+
+pub(super) fn surface_card() -> Color {
+    th::rgb(if th::light() { 0xffffff } else { 0x131315 })
+}
+
+pub(super) fn surface_border() -> Color {
+    if th::light() { th::rgba(0x000000, 0.065) } else { th::rgba(0xffffff, 0.065) }
+}
 
 /// Renders the settings dialog centered over a `w` x `h` window.
 pub fn modal(s: &State, w: f32, h: f32) -> El {
     let k = ds::kit(s);
     let lang = s.lang;
+    let light = th::light();
     let tab = s.settings_tab;
-    let cw = 828.0_f32.min(w - 48.0).max(320.0);
-    let ch = 608.0_f32.min(h - 88.0).max(320.0);
+    let cw = 848.0_f32.min(w - 48.0).max(320.0);
+    let ch = 624.0_f32.min(h - 80.0).max(320.0);
     let narrow = cw < 680.0;
 
     FOUND.with_borrow_mut(|f| *f = s.settings_found.as_ref().map(|(key, _)| (key.clone(), s.pal().accent)));
 
+    let active_pill_bg = th::rgb(if light { 0xffffff } else { 0x1b1b1e });
+    let active_pill_rim = if light { th::rgba(0x000000, 0.08) } else { th::rgba(0xffffff, 0.08) };
     let mut nav = col()
         .key("set-nav")
-        .w(if narrow { 56.0 } else { 204.0 })
+        .w(if narrow { 60.0 } else { 218.0 })
         .h_full()
-        .corners([16.0, 0.0, 0.0, 16.0])
-        .padding(10.0)
-        .gap(2.0)
-        .fill(veil(0.02))
+        .corners([MODAL_R, 0.0, 0.0, MODAL_R])
+        .padding(12.0)
+        .gap(3.0)
+        .fill(surface_rail())
         .focusable(true)
         .tab_index(-1);
-    nav = nav.pt(if narrow { 52.0 } else { 10.0 });
+    nav = nav.pt(if narrow { 56.0 } else { 14.0 });
     let finding = !narrow && !s.settings_find.text.trim().is_empty();
     if !narrow {
-        nav = nav.child(find_field(s)).child(el().h(8.0));
+        nav = nav.child(find_field(s)).child(el().h(10.0));
     }
     if finding {
         nav = nav.child(found_list(s));
@@ -125,15 +147,14 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
             .label(t.name().get(lang))
             .checked(on)
             .w_full()
-            .h(34.0)
-            .px(if narrow { 0.0 } else { 9.0 })
+            .h(36.0)
+            .px(if narrow { 0.0 } else { 10.0 })
             .gap(10.0)
-            .radius(8.0)
+            .radius(10.0)
             .items_center()
             .cursor(Cursor::Pointer)
             .hov(veil(if on { 0.0 } else { 0.045 }))
-            .press(veil(0.08))
-            .press_scale(0.985)
+            .glow_press(10.0)
             .on_press(move |s: &mut State| {
                 s.settings_tab = t;
                 s.settings_find.focused = false;
@@ -150,8 +171,9 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
                     .absolute(0.0, 0.0)
                     .w_full()
                     .h_full()
-                    .radius(8.0)
-                    .fill(veil(0.08)),
+                    .radius(10.0)
+                    .fill(active_pill_bg)
+                    .border(1.0, active_pill_rim),
             );
         }
         item = item.child(tab_tile(t, on));
@@ -161,9 +183,19 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
             item = item.child(label(t.name().get(lang).to_owned(), if on { th::BODY_M } else { th::BODY }, if on { th::text() } else { th::text2() }).truncate().min_w(0.0));
         }
         if t.starts_set() {
-            nav = nav.child(row().w_full().h(13.0).px(8.0).items_center().child(el().w_full().h(1.0).fill(th::hairline())));
+            nav = nav.child(row().w_full().h(14.0).px(8.0).items_center().child(el().w_full().h(1.0).fill(surface_border())));
         }
         nav = nav.child(item);
+    }
+    if !narrow && !finding {
+        nav = nav.child(el().grow(1.0)).child(
+            row()
+                .w_full()
+                .px(10.0)
+                .pb(2.0)
+                .items_center()
+                .child(label(format!("Glint {}", env!("CARGO_PKG_VERSION")), th::MONO, th::text3().alpha(0.7))),
+        );
     }
 
     let groups: Vec<El> = match tab {
@@ -174,13 +206,12 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
         SetTab::Storage => storage::storage(s),
         SetTab::About => storage::about(s, &k),
     };
-    let cpu = crate::fx::cpu_mode();
     let list = col()
         .key(format!("set-groups-{tab:?}"))
         .w_full()
-        .gap(20.0)
+        .gap(22.0)
         .animated_changes()
-        .transition(if cpu { Transition::none() } else { Transition::asymmetric(Transition::offset(0.0, 6.0), Transition::none()).springs(th::RISE) })
+        .transition(Transition::none())
         .children(groups);
 
     let reset_action = match tab {
@@ -188,16 +219,16 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
         SetTab::Keys if keys::changed(&s.settings) => Some(ghost_action("keys-reset", S::StageReset.get(lang), State::reset_keys)),
         _ => None,
     };
-    let close = kit::ibtn("set-close", &icons::CLOSE, 15.0, 30.0, th::text2(), S::Close.get(lang)).on_press(|s: &mut State| s.close_settings());
+    let close = kit::quiet_btn("set-close", &icons::CLOSE, 15.0, 32.0, th::text2(), S::Close.get(lang)).on_press(|s: &mut State| s.close_settings());
     let head = row()
         .key("set-head")
         .w_full()
-        .h(50.0)
+        .h(58.0)
         .pl(PANE_PAD)
-        .pr(12.0)
-        .gap(8.0)
+        .pr(16.0)
+        .gap(10.0)
         .items_center()
-        .child(label(tab.name().get(lang).to_owned(), th::H3, th::text()).grow(1.0).min_w(0.0).truncate())
+        .child(label(tab.name().get(lang).to_owned(), th::H1, th::text()).grow(1.0).min_w(0.0).truncate())
         .children(reset_action)
         .child(close);
     let scroll = col()
@@ -206,7 +237,7 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(rune::ScrollSpec { stick_bottom: false })
-        .child(col().w_full().px(PANE_PAD).py(20.0).child(list));
+        .child(col().w_full().px(PANE_PAD).pt(18.0).pb(26.0).child(list));
     let pane = col()
         .key("set-pane")
         .grow(1.0)
@@ -216,27 +247,30 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
         .tab_index(-1)
         .autofocus()
         .child(head)
-        .child(el().w_full().h(1.0).fill(th::hairline()))
+        .child(el().w_full().h(1.0).fill(surface_border()))
         .child(scroll);
 
     let t = if s.headless && s.settings_open && s.settings_pop.t == 0.0 { 1.0 } else { s.settings_pop.t.clamp(0.0, 1.0) };
     let e = t * t * (3.0 - 2.0 * t);
+    let shell_shadow = th::rgba(0x000000, (if light { 0.18 } else { 0.68 }) * e);
+    let shell_rim = if light { th::rgba(0x000000, 0.09) } else { th::rgba(0xffffff, 0.095) };
     let mut card = row()
         .key("set-card")
         .role("dialog")
         .label(S::Settings.get(lang))
         .w(cw)
         .h(ch)
-        .radius(16.0)
-        .fill(th::pop())
-        .border(1.0, veil(0.11))
+        .radius(MODAL_R)
+        .fill(surface_shell())
+        .border(1.0, shell_rim)
+        .shadow(20.0, 56.0, shell_shadow)
         .offset(0.0, (1.0 - e) * 14.0)
         .scale(0.96 + 0.04 * e)
         .transition(Transition::none())
         .animated_changes()
         .on_press(|_s: &mut State| {})
         .child(nav.instant_changes())
-        .child(el().w(1.0).h_full().fill(th::hairline()))
+        .child(el().w(1.0).h_full().fill(surface_border()))
         .child(pane.instant_changes());
     if e < 0.999 {
         card = card.opacity(e);
@@ -250,7 +284,7 @@ pub fn modal(s: &State, w: f32, h: f32) -> El {
         .w_full()
         .h_full()
         .center()
-        .fill(th::rgba(0x000000, (if th::light() { 0.22 } else { 0.54 }) * e))
+        .fill(th::rgba(0x000000, (if light { 0.26 } else { 0.62 }) * e))
         .transition(Transition::none())
         .instant_changes();
     if s.settings_open {
@@ -269,9 +303,8 @@ fn ghost_action(key: &str, text: &str, f: fn(&mut State)) -> El {
         .radius(7.0)
         .center()
         .cursor(Cursor::Pointer)
-        .hov(veil(0.06))
-        .press(veil(0.11))
-        .press_scale(th::PRESS)
+        .hov(th::glass_hover())
+        .glow_press(7.0)
         .on_press(f)
         .child(label(text.to_owned(), th::SMALL, th::text2()))
 }
@@ -347,6 +380,7 @@ fn entries(s: &State) -> Vec<Entry> {
     }
     v.extend([
         page(SetTab::Player),
+        set(SetTab::Player, S::PlayerStyle, Some(S::SetPlayerScreen)),
         set(SetTab::Player, S::PlayerLayout, Some(S::SetPlayerScreen)),
         set(SetTab::Player, S::Effects, Some(S::SetPlayerScreen)),
         set(SetTab::Player, S::Backdrop, Some(S::SetPlayerScreen)),
@@ -474,20 +508,26 @@ fn tab_tile(t: SetTab, active: bool) -> El {
 }
 
 pub(super) fn group(key: &str, title: Option<&str>, rows: Vec<El>, foot: Option<&str>) -> El {
-    let mut plate = col().key(format!("{key}-plate")).w_full().radius(GROUP_R).fill(veil(0.028)).border(1.0, veil(0.055)).instant_changes();
+    let mut plate = col()
+        .key(format!("{key}-plate"))
+        .w_full()
+        .radius(GROUP_R)
+        .fill(surface_card())
+        .border(1.0, surface_border())
+        .instant_changes();
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
-            plate = plate.child(row().w_full().h(1.0).pl(ROW_PAD).child(el().grow(1.0).h(1.0).fill(veil(0.055))));
+            plate = plate.child(row().w_full().h(1.0).px(ROW_PAD).child(el().grow(1.0).h(1.0).fill(surface_border())));
         }
         plate = plate.child(r);
     }
     let mut g = col().key(key.to_owned()).w_full();
     if let Some(t) = title {
-        g = g.child(label(t.to_owned(), th::LABEL, th::text3()).pl(4.0).pb(6.0));
+        g = g.child(label(t.to_owned(), th::LABEL, th::text3()).pl(6.0).pb(7.0));
     }
     g = g.child(plate);
     if let Some(f) = foot {
-        g = g.child(label(f.to_owned(), th::SMALL, th::text3()).wrap().align(Align::Start).px(4.0).pt(7.0));
+        g = g.child(label(f.to_owned(), th::SMALL, th::text3()).wrap().align(Align::Start).px(6.0).pt(8.0));
     }
     g
 }
@@ -511,9 +551,9 @@ pub(super) fn item_enabled(name: &str, note: Option<&str>, control: El, enabled:
     row()
         .key(key.clone())
         .w_full()
-        .min_h(46.0)
+        .min_h(50.0)
         .px(ROW_PAD)
-        .py(9.0)
+        .py(10.0)
         .gap(16.0)
         .items_center()
         .children(found_mark(&key))
@@ -527,15 +567,49 @@ pub(super) fn item_below(name: &str, note: Option<&str>, control: El) -> El {
         .key(key.clone())
         .w_full()
         .px(ROW_PAD)
-        .py(11.0)
-        .gap(9.0)
+        .py(12.0)
+        .gap(10.0)
         .children(found_mark(&key))
         .child(words_dim(name, note, false))
         .child(row().w_full().child(control))
 }
 
-pub(super) fn segmented(k: &rune_kit::Kit, names: &[&str], current: usize, pick: impl Fn(&mut State, usize) + Clone + 'static) -> El {
-    SegmentedControl::new(names, Some(current)).fit().on_pick(move |s: &mut State, i: usize, _tx: &mut Tx| pick(s, i)).build(k)
+pub(super) fn segmented(_k: &rune_kit::Kit, names: &[&str], current: usize, pick: impl Fn(&mut State, usize) + Clone + 'static) -> El {
+    let light = th::light();
+    let track_bg = th::rgb(if light { 0xededeb } else { 0x09090a });
+    let pill_bg = th::rgb(if light { 0xffffff } else { 0x222226 });
+    let pill_rim = if light { th::rgba(0x000000, 0.08) } else { th::rgba(0xffffff, 0.09) };
+    let mut track = row()
+        .h(32.0)
+        .padding(3.0)
+        .gap(2.0)
+        .radius(10.0)
+        .items_center()
+        .fill(track_bg)
+        .border(1.0, surface_border());
+    for (i, &name) in names.iter().enumerate() {
+        let on = i == current;
+        let pick = pick.clone();
+        let mut seg = row()
+            .role("radio")
+            .label(name)
+            .checked(on)
+            .h(26.0)
+            .px(11.0)
+            .radius(7.5)
+            .center()
+            .cursor(Cursor::Pointer)
+            .glow_press(7.5)
+            .on_press(move |s: &mut State| pick(s, i))
+            .child(label(name.to_owned(), if on { th::BODY_M } else { th::SMALL }, if on { th::text() } else { th::text2() }));
+        seg = if on {
+            seg.fill(pill_bg).border(1.0, pill_rim)
+        } else {
+            seg.hov(veil(0.045))
+        };
+        track = track.child(seg);
+    }
+    track
 }
 
 pub(super) fn toggle(k: &rune_kit::Kit, on: bool, name: &str, f: impl Fn(&mut State) + 'static) -> El {
@@ -552,16 +626,16 @@ pub(super) fn danger_btn(key: &str, name: &str) -> El {
         .key(key.to_owned())
         .role("button")
         .label(name)
-        .h(28.0)
-        .px(10.0)
+        .h(30.0)
+        .px(12.0)
         .gap(6.0)
-        .radius(7.0)
+        .radius(15.0)
         .items_center()
         .cursor(Cursor::Pointer)
-        .fill(red.alpha(0.11))
-        .hov(red.alpha(0.18))
-        .press(red.alpha(0.24))
-        .press_scale(th::PRESS)
+        .fill(red.alpha(0.12))
+        .border(1.0, red.alpha(0.24))
+        .hov(red.alpha(0.19))
+        .glow_press(15.0)
         .child(rune::icon(&icons::TRASH, 13.0).color(red))
         .child(label(name.to_owned(), th::SMALL, red))
 }

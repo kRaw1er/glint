@@ -97,16 +97,20 @@ pub fn playing_cover(s: &State, t: &Track, pt: f32, radius: f32, track_key: &str
 }
 
 /// Playing track hero cover loaded at 600x600 ONLY when Now Playing is open and settled (200x200
-/// in CPU mode). Uses `Transition::none()` on both the 200px underlayer and the decoded 600px
-/// upgrade so there is ZERO opacity-0 grey flash on open, upgrade, or collapse.
-pub fn playing_cover_lg(s: &State, t: &Track, pt: f32, radius: f32, track_key: &str, settled: bool) -> El {
+/// in CPU mode). Uses `SurfaceFit::Fill` (aspect-preserving cover crop in RUNE) so shorter card
+/// heights on compact windows crop cleanly without stretching the artwork.
+#[expect(clippy::too_many_arguments, reason = "explicit cover dimensions, corner radii, and transition flags")]
+pub fn playing_cover_lg(s: &State, t: &Track, w: f32, h: f32, corners: [f32; 4], track_key: &str, settled: bool, edged: bool) -> El {
     if fx::cpu_mode() {
-        return playing_cover(s, t, pt, radius, track_key);
+        return playing_cover(s, t, w.min(h), corners[0], track_key);
     }
-    let base = el().w(pt).h(pt).radius(radius).fill(veil(0.06)).transition(Transition::none());
-    let edge = el().absolute(0.0, 0.0).w_full().h_full().radius(radius).border(1.0, cover_border());
+    // Put the placeholder fill as a child (not on `base`) so `clip_fade` on the cover fades both
+    // the artwork and placeholder smoothly to zero alpha with no faint horizontal edge at the seam.
+    let base = el().w(w).h(h).corners(corners).transition(Transition::none());
+    let under = el().absolute(0.0, 0.0).w_full().h_full().corners(corners).fill(veil(0.06)).transition(Transition::none());
+    let edge = edged.then(|| el().absolute(0.0, 0.0).w_full().h_full().corners(corners).border(1.0, cover_border()));
     let Some(key_lg) = State::cover_key_px(t.cover_template(), crate::art::COVER_LG) else {
-        return base.center().child(icon(&icons::NOTE, pt * 0.42).color(th::text3())).child(edge);
+        return base.child(under).center().child(icon(&icons::NOTE, w.min(h) * 0.42).color(th::text3())).children(edge);
     };
     let lg_ready = s.art.ready(&key_lg);
     if !lg_ready && s.np_open && settled {
@@ -115,22 +119,23 @@ pub fn playing_cover_lg(s: &State, t: &Track, pt: f32, radius: f32, track_key: &
         s.art.watch(&key_lg);
     }
     let pic = if lg_ready {
-        picture(s, &key_lg, "np-lg", [radius; 4])
+        picture(s, &key_lg, "np-lg", corners)
     } else if let Some(card) = State::cover_key(t.cover_template()) {
         if s.art.ready(&card) {
-            picture(s, &card, "np-card", [radius; 4])
+            picture(s, &card, "np-card", corners)
         } else {
             let _ = s.art.pixels(&card);
             match s.palette_key.as_deref().filter(|h| s.art.ready(h)) {
-                Some(hold) => picture(s, hold, "np-hold", [radius; 4]),
-                None => picture(s, &card, "np-card", [radius; 4]),
+                Some(hold) => picture(s, hold, "np-hold", corners),
+                None => picture(s, &card, "np-card", corners),
             }
         }
     } else {
-        return base.center().child(icon(&icons::NOTE, pt * 0.42).color(th::text3())).child(edge);
+        return base.child(under).center().child(icon(&icons::NOTE, w.min(h) * 0.42).color(th::text3())).children(edge);
     };
-    base.child(pic)
-        .child(edge)
+    base.child(under)
+        .child(pic)
+        .children(edge)
         .child(el().key(track_key.to_owned()).absolute(0.0, 0.0).w_full().h_full().transition(Transition::none()).fx(fx::COVER_MARK))
 }
 
@@ -192,93 +197,6 @@ pub fn track_title(s: &State, t: &Track, key: &'static str, style: TextStyle, wi
     r
 }
 
-#[expect(clippy::too_many_arguments, reason = "explicit wave card configuration and transition alpha")]
-pub fn wave_card_alpha(s: &State, key: &str, caption: &str, name: &str, station: Station, w: Option<f32>, more: Option<Vec<WaveChoice>>, alpha: f32) -> El {
-    let a = alpha.clamp(0.0, 1.0);
-    let playing = matches!(&s.player.source, Source::Wave { preset, .. } if station.is(preset)) && s.current().is_some();
-    let on = playing && s.player.playing;
-    let seed = (key.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b))) % 997) as f32 + 0.37;
-    let hovered = !under() && s.wave_hover.as_deref() == Some(key);
-    let owner = key.to_owned();
-    let wave_name = name.to_owned();
-    let go = col()
-        .key(format!("{key}-go"))
-        .role("button")
-        .label(caption)
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .pl(14.0)
-        .pr(if more.is_some() { 10.0 } else { 18.0 })
-        .gap(1.0)
-        .justify_center()
-        .corners(if more.is_some() { [12.0, 0.0, 0.0, 12.0] } else { [12.0; 4] })
-        .cursor(Cursor::Pointer)
-        .hov(veil(0.04 * a))
-        .press(veil(0.10 * a))
-        .transition(Transition::none())
-        .on_press(move |s: &mut State| {
-            if playing {
-                s.toggle_pause();
-            } else {
-                s.start_station(&station, &wave_name);
-            }
-        })
-        .child(label(caption.to_owned(), th::SMALL, th::text2().alpha(a)).truncate())
-        .child(
-            row()
-                .gap(6.0)
-                .items_center()
-                .min_w(0.0)
-                .child(icon(if on { &icons::PAUSE } else { &icons::PLAY }, 16.0).color(th::text().alpha(a)).ml(-3.0))
-                .child(label(name.to_owned(), th::H3, th::text().alpha(a)).truncate().min_w(0.0)),
-        );
-    let mut c = row()
-        .key(key.to_owned())
-        .h(58.0)
-        .items_center()
-        .radius(12.0)
-        .transition(Transition::none())
-        .on_hover_change(move |s: &mut State, over: bool, _tx: &mut Tx| {
-            if over {
-                s.wave_hover = Some(owner.clone());
-            } else if s.wave_hover.as_deref() == Some(owner.as_str()) {
-                s.wave_hover = None;
-            }
-        })
-        .child(blobs::ribbon_alpha(format!("{key}-ribbon"), seed, s.palette.wave, hovered, playing, 12.0, a))
-        // A shade over the GPU ribbon shader so the words and menu arrow stay readable over glowing ribbons.
-        .children(fx::ribbon_ready().then(|| el().absolute(0.0, 0.0).w_full().h_full().radius(12.0).fill(th::bg().alpha(0.32 * a))))
-        .child(go);
-    if let Some(choices) = more {
-        let anchor = format!("{key}-more");
-        let open = s.popover_open && matches!(&s.popover, Some(Popover::Waves { anchor: a, .. }) if *a == anchor);
-        let a2 = anchor.clone();
-        c = c.child(el().w(1.0).h(24.0).fill(veil(0.14 * a))).child(
-            row()
-                .key(anchor)
-                .role("button")
-                .label(S::MoreWaves.get(s.lang))
-                .help(S::MoreWaves.get(s.lang))
-                .checked(open)
-                .w(44.0)
-                .h_full()
-                .corners([0.0, 12.0, 12.0, 0.0])
-                .center()
-                .cursor(Cursor::Pointer)
-                .hov(veil(0.06 * a))
-                .press(veil(0.12 * a))
-                .transition(Transition::none())
-                .on_press(move |s: &mut State| s.open_popover(Popover::Waves { choices: choices.clone(), anchor: a2.clone() }))
-                .child(super::chevron(17.0, open, th::text().alpha(a))),
-        );
-    }
-    match w {
-        Some(w) => c.w(w),
-        None => c.min_w(200.0).max_w(320.0),
-    }
-}
-
 /// Compact semantic icon for source badges in Now Playing and on Home.
 pub fn source_glyph(from: &crate::app::PlayingFrom, color: Color, size: f32) -> El {
     if from.wave {
@@ -328,8 +246,7 @@ pub fn wave_glyph(side: f32, color: Color) -> El {
         .transition(Transition::none())
 }
 
-/// The wave button as a part of a `button_group`: the same moving picture, as a tile inside the
-/// part, so it sits anywhere in the group.
+/// The wave button as a crisp rounded-square glowing tile inside a `button_group`.
 pub fn seg_wave(s: &State, key: &str, caption: &str, name: &str, station: Station) -> El {
     const TILE: f32 = 26.0;
     const TILE_R: f32 = 7.0;
@@ -346,20 +263,25 @@ pub fn seg_wave(s: &State, key: &str, caption: &str, name: &str, station: Statio
         .radius(TILE_R)
         .center()
         .child(blobs::ribbon(format!("{key}-ribbon"), seed, s.palette.wave, hovered, playing, TILE_R))
-        .child(if on { icon(&icons::PAUSE, 11.0).color(th::text()) } else { wave_glyph(16.0, th::text()) })
-        .child(el().absolute(0.0, 0.0).w_full().h_full().radius(TILE_R).border(1.0, if playing { th::text().alpha(0.55) } else { veil(0.14) }));
+        .child(if on { icon(&icons::PAUSE, 11.0).color(th::rgba(0xffffff, 0.96)) } else { wave_glyph(15.5, th::rgba(0xffffff, 0.96)) })
+        .child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .radius(TILE_R)
+                .border(1.0, if playing { th::rgba(0xffffff, 0.62) } else { th::rgba(0xffffff, 0.24) }),
+        );
     row()
         .key(key.to_owned())
         .role("button")
         .label(caption)
         .help(tip)
         .checked(playing)
-        .w(super::BTN_H)
-        .h(super::BTN_H)
+        .w(34.0)
+        .h(super::BTN_H - 6.0)
         .center()
         .cursor(Cursor::Pointer)
-        .hov(veil(0.05))
-        .press(veil(0.09))
+        .hov(th::glass_hover())
         .transition(Transition::none())
         .on_hover_change(move |s: &mut State, over: bool, _tx: &mut Tx| {
             if over {
@@ -376,6 +298,94 @@ pub fn seg_wave(s: &State, key: &str, caption: &str, name: &str, station: Statio
             }
         })
         .child(tile)
+}
+
+#[expect(clippy::too_many_arguments, reason = "explicit wave card configuration and transition alpha")]
+pub fn wave_card_alpha(s: &State, key: &str, caption: &str, name: &str, station: Station, w: Option<f32>, more: Option<Vec<WaveChoice>>, alpha: f32) -> El {
+    let a = alpha.clamp(0.0, 1.0);
+    let playing = matches!(&s.player.source, Source::Wave { preset, .. } if station.is(preset)) && s.current().is_some();
+    let on = playing && s.player.playing;
+    let seed = (key.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b))) % 997) as f32 + 0.37;
+    let hovered = !under() && s.wave_hover.as_deref() == Some(key);
+    let owner = key.to_owned();
+    let wave_name = name.to_owned();
+    let go = col()
+        .key(format!("{key}-go"))
+        .role("button")
+        .label(caption)
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .pl(14.0)
+        .pr(if more.is_some() { 10.0 } else { 18.0 })
+        .gap(1.0)
+        .justify_center()
+        .corners(if more.is_some() { [12.0, 0.0, 0.0, 12.0] } else { [12.0; 4] })
+        .cursor(Cursor::Pointer)
+        .hov(veil(0.04 * a))
+        .press(veil(0.10 * a))
+        .transition(Transition::none())
+        .on_press(move |s: &mut State| {
+            if playing {
+                s.toggle_pause();
+            } else {
+                s.start_station(&station, &wave_name);
+            }
+        })
+        .child(label(caption.to_owned(), th::SMALL, th::text2().alpha(a)).truncate())
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .min_w(0.0)
+                .child(icon(if on { &icons::PAUSE } else { &icons::PLAY }, 16.0).color(th::text().alpha(a)).ml(-3.0))
+                .child(label(name.to_owned(), th::H3, th::text().alpha(a)).truncate().min_w(0.0)),
+        );
+    // Pass `on` (actively playing, not paused) so the ribbon shader freezes at 0 Hz when paused
+    // or when another source is playing, keeping idle GPU usage at 0%.
+    let mut c = row()
+        .key(key.to_owned())
+        .h(58.0)
+        .items_center()
+        .radius(12.0)
+        .transition(Transition::none())
+        .on_hover_change(move |s: &mut State, over: bool, _tx: &mut Tx| {
+            if over {
+                s.wave_hover = Some(owner.clone());
+            } else if s.wave_hover.as_deref() == Some(owner.as_str()) {
+                s.wave_hover = None;
+            }
+        })
+        .child(blobs::ribbon_alpha(format!("{key}-ribbon"), seed, s.palette.wave, hovered, on, 12.0, a))
+        .children(fx::ribbon_ready().then(|| el().absolute(0.0, 0.0).w_full().h_full().radius(12.0).fill(th::bg().alpha(0.32 * a))))
+        .child(go);
+    if let Some(choices) = more {
+        let anchor = format!("{key}-more");
+        let open = s.popover_open && matches!(&s.popover, Some(Popover::Waves { anchor: a, .. }) if *a == anchor);
+        let a2 = anchor.clone();
+        c = c.child(el().w(1.0).h(24.0).fill(veil(0.14 * a))).child(
+            row()
+                .key(anchor)
+                .role("button")
+                .label(S::MoreWaves.get(s.lang))
+                .help(S::MoreWaves.get(s.lang))
+                .checked(open)
+                .w(44.0)
+                .h_full()
+                .corners([0.0, 12.0, 12.0, 0.0])
+                .center()
+                .cursor(Cursor::Pointer)
+                .hov(veil(0.06 * a))
+                .press(veil(0.12 * a))
+                .transition(Transition::none())
+                .on_press(move |s: &mut State| s.open_popover(Popover::Waves { choices: choices.clone(), anchor: a2.clone() }))
+                .child(super::chevron(17.0, open, th::text().alpha(a))),
+        );
+    }
+    match w {
+        Some(w) => c.w(w),
+        None => c.min_w(200.0).max_w(320.0),
+    }
 }
 
 fn avatar(s: &State, a: &Artist, size: f32) -> El {

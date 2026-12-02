@@ -1,14 +1,15 @@
 //! Confirmation and text-input dialogs (batch downloads, download deletion, playlist naming/deletion).
 
-use rune::{Cursor, El, col, el, icon, row};
+use rune::{Cursor, El, col, icon, row};
 
 use crate::app::State;
 use crate::i18n::S;
 use crate::store::QualityPref;
 use crate::theme as th;
 use crate::ui::{
-    icons, np_icons,
-    kit::{self, Hover as _, label},
+    icons,
+    kit::{self, GlowPress as _, Hover as _, label},
+    np_icons,
 };
 
 pub fn download_confirm(s: &State, w: f32, _h: f32) -> El {
@@ -16,38 +17,26 @@ pub fn download_confirm(s: &State, w: f32, _h: f32) -> El {
     let count = tracks.len();
     let total_secs: u64 = tracks.iter().map(|t| t.duration_ms.unwrap_or(195_000) / 1000).sum();
     let lang = s.lang;
-    let accent = s.pal().accent;
 
     let summary_text = if total_secs > 0 {
         format!("{} · {}", lang.tracks(count), lang.duration(total_secs))
     } else {
         lang.tracks(count)
     };
-    let summary_badge = row()
-        .key("download-summary-pill")
-        .h(26.0)
-        .px(10.0)
-        .gap(6.0)
-        .radius(13.0)
-        .items_center()
-        .fill(accent.alpha(0.14))
-        .border(1.0, accent.alpha(0.28))
-        .child(icon(&icons::DOWNLOAD, 13.0).color(accent))
-        .child(label(summary_text, th::SMALL, th::text()));
+    let summary = label(summary_text, th::SMALL, th::text2());
 
     let quality_section = col()
         .key("download-quality-section")
         .w_full()
-        .mt(2.0)
         .gap(8.0)
-        .child(label(S::DownloadQuality.get(lang), th::SMALL, th::text2()))
+        .child(label(S::DownloadQuality.get(lang), th::LABEL, th::text3()).pl(2.0))
         .child(download_quality_choice(s, total_secs));
 
     kit::dialog_head(
         "download-confirm",
         w,
         S::DownloadConfirm.get(lang),
-        Some(summary_badge),
+        Some(summary),
         vec![quality_section],
         vec![
             kit::btn_soft("download-cancel", S::Cancel.get(lang), None).on_press(|s: &mut State| s.cancel_download()),
@@ -57,12 +46,17 @@ pub fn download_confirm(s: &State, w: f32, _h: f32) -> El {
     )
 }
 
-/// Quality for this batch only. Playback quality stays as the listener set it.
+/// Quality for this batch only. Minimalist list matching the playback quality popover.
 fn download_quality_choice(s: &State, total_secs: u64) -> El {
     let lang = s.lang;
-    let accent = s.pal().accent;
-    let check_fg = if th::light() { th::rgb(0xffffff) } else { th::rgb(0x111113) };
-    let mut choice = col().key("download-quality").w_full().gap(8.0);
+    let mut choice = col()
+        .key("download-quality")
+        .w_full()
+        .padding(5.0)
+        .gap(2.0)
+        .radius(14.0)
+        .fill(th::veil(0.035))
+        .border(1.0, th::veil(0.07));
     for (quality, desc, kbps) in [
         (QualityPref::Saver, S::QualitySaverDesc, 64_u64),
         (QualityPref::Balanced, S::QualityBalancedDesc, 192_u64),
@@ -71,68 +65,36 @@ fn download_quality_choice(s: &State, total_secs: u64) -> El {
         let on = s.download_quality == quality;
         let title = np_icons::quality_label(quality).get(lang);
         let approx_bytes = total_secs.saturating_mul(kbps * 1000 / 8);
-        let size_badge = (total_secs > 0).then(|| {
-            row()
-                .h(22.0)
-                .px(8.0)
-                .radius(6.0)
-                .items_center()
-                .fill(if on { accent.alpha(0.18) } else { th::veil(0.06) })
-                .child(label(lang.approx_size(approx_bytes), th::MONO, if on { th::text() } else { th::text2() }))
-        });
-        let badge = row()
-            .w(36.0)
-            .h(36.0)
-            .radius(10.0)
-            .center()
-            .fill(if on { accent.alpha(0.20) } else { th::veil(0.06) })
-            .child(icon(np_icons::quality_icon(quality), 18.0).color(if on { accent } else { th::text2() }));
-        let radio = if on {
-            row()
-                .w(20.0)
-                .h(20.0)
-                .radius(10.0)
-                .center()
-                .fill(accent)
-                .child(icon(&icons::CHECK, 12.0).color(check_fg))
-        } else {
-            el().w(20.0).h(20.0).radius(10.0).border(1.5, th::veil(0.20))
-        };
-        let title_row = row()
-            .w_full()
-            .gap(8.0)
-            .items_center()
-            .child(label(title, th::BODY_M, th::text()).grow(1.0).min_w(0.0).truncate())
-            .children(size_badge);
+        let size_el = (total_secs > 0).then(|| label(lang.approx_size(approx_bytes), th::MONO, if on { th::text2() } else { th::text3() }));
+        let check = row().w(16.0).h_full().center().children(on.then(|| icon(&icons::CHECK, 14.0).color(th::text())));
         let text_col = col()
             .grow(1.0)
             .min_w(0.0)
-            .gap(2.0)
-            .child(title_row)
-            .child(label(desc.get(lang), th::SMALL, if on { th::text2() } else { th::text3() }).truncate());
+            .gap(1.0)
+            .child(label(title, if on { th::BODY_M } else { th::BODY }, if on { th::text() } else { th::text2() }).truncate())
+            .child(label(desc.get(lang), th::SMALL, th::text3()).truncate());
 
-        let mut card = row()
+        let item = row()
             .key(format!("download-q-{quality:?}"))
             .role("radio")
             .label(title)
             .checked(on)
             .w_full()
-            .px(12.0)
-            .py(10.0)
-            .gap(12.0)
-            .radius(12.0)
+            .h(48.0)
+            .pl(12.0)
+            .pr(10.0)
+            .gap(10.0)
+            .radius(10.0)
             .items_center()
             .cursor(Cursor::Pointer)
+            .fill(if on { th::veil(0.085) } else { rune::Color::TRANSPARENT })
+            .hov(th::glass_hover())
+            .glow_press(10.0)
             .on_press(move |s: &mut State| s.download_quality = quality)
-            .child(badge)
             .child(text_col)
-            .child(radio);
-        card = if on {
-            card.fill(accent.alpha(if th::light() { 0.11 } else { 0.13 })).border(1.5, accent.alpha(0.60))
-        } else {
-            card.fill(th::veil(0.035)).border(1.0, th::veil(0.075)).hov(th::veil(0.065)).press(th::veil(0.10))
-        };
-        choice = choice.child(card);
+            .children(size_el)
+            .child(check);
+        choice = choice.child(item);
     }
     choice
 }

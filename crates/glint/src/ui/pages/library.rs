@@ -19,7 +19,7 @@ use crate::theme as th;
 use crate::ui::shapes::Ill;
 use crate::ui::{
     icons,
-    kit::{self, Hover as _, ListSrc, label},
+    kit::{self, GlowPress as _, Hover as _, ListSrc, label},
 };
 
 const LIB_CTL_H: f32 = 36.0;
@@ -148,7 +148,7 @@ fn filter_bar(s: &State, tracks: &[Track]) -> Option<El> {
                 .radius(18.0)
                 .center()
                 .cursor(Cursor::Pointer)
-                .press_scale(th::PRESS)
+                .glow_press(18.0)
                 .on_press(move |s: &mut State| {
                     if !click_id.is_empty() && s.library.track_filter == click_id {
                         s.library.track_filter.clear();
@@ -159,9 +159,9 @@ fn filter_bar(s: &State, tracks: &[Track]) -> Option<El> {
                 })
                 .child(label(text, th::BODY_M, if on { th::text() } else { th::text().alpha(0.90) }));
             if on {
-                pill = pill.fill(th::veil(if th::light() { 0.12 } else { 0.15 })).border(1.5, th::text().alpha(0.82));
+                pill = pill.fill(th::veil(if th::light() { 0.13 } else { 0.16 })).border(1.2, th::text().alpha(0.82));
             } else {
-                pill = pill.fill(th::veil(0.08)).hov(th::veil(0.14)).press(th::veil(0.18));
+                pill = pill.fill(th::glass_fill()).border(1.0, th::glass_border()).hov(th::glass_hover());
             }
             pill
         })
@@ -209,11 +209,11 @@ fn liked_circle_btn(key: &'static str, ic: &'static rune::Icon, color: rune::Col
         .radius(20.0)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
+        .glow_press(20.0)
         .checked(active)
-        .fill(th::veil(if active { 0.14 } else { 0.08 }))
-        .hov(th::veil(0.15))
-        .press(th::veil(0.20))
+        .fill(if active { th::veil(0.14) } else { th::glass_fill() })
+        .border(1.0, if active { th::veil(0.22) } else { th::glass_border() })
+        .hov(th::glass_hover())
         .child(icon(ic, 18.0).color(color))
 }
 
@@ -237,9 +237,9 @@ fn liked_play_pill(s: &State) -> El {
         .radius(20.0)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
+        .glow_press_solid(20.0)
         .fill(th::solid())
-        .hov(th::solid().alpha(0.88))
+        .hov(th::solid().alpha(0.90))
         .on_press(|s: &mut State| {
             if s.queue_from(&Page::Library) && s.playing_from.as_ref().is_some_and(|f| f.kind == S::Liked) {
                 s.toggle_pause();
@@ -262,11 +262,11 @@ fn sub_back_btn(lang: Lang) -> El {
         .h(34.0)
         .radius(17.0)
         .center()
-        .fill(th::veil(0.08))
-        .hov(th::veil(0.15))
-        .press(th::veil(0.20))
+        .fill(th::glass_fill())
+        .border(1.0, th::glass_border())
+        .hov(th::glass_hover())
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
+        .glow_press(17.0)
         .on_press(|s: &mut State| s.load_library_tab(LibTab::Overview))
         .child(icon(&icons::CHEVRON_LEFT, 16.0).color(th::text()))
 }
@@ -296,11 +296,12 @@ fn section_link(s: &State, key: &'static str, title: &str, target: LibTab, extra
         .role("button")
         .label(title)
         .gap(6.0)
-        .py(4.0)
-        .pr(10.0)
+        .px(10.0)
+        .py(6.0)
+        .ml(-10.0)
         .items_center()
+        .radius(12.0)
         .cursor(Cursor::Pointer)
-        .press_scale(0.99)
         .on_hover_change(move |s: &mut State, over: bool, _tx: &mut rune::Tx| {
             if over {
                 s.lib_head_hover = Some(key);
@@ -313,7 +314,8 @@ fn section_link(s: &State, key: &'static str, title: &str, target: LibTab, extra
             s.load_library_tab(target);
         })
         .child(label(title.to_owned(), th::SECTION, th::text()))
-        .child(section_chevron(s, key));
+        .child(section_chevron(s, key))
+        .glow_press(12.0);
     let mut r = row().w_full().h(36.0).items_center().gap(12.0).child(btn).child(el().grow(1.0));
     if let Some(right) = extra_right {
         r = r.child(right);
@@ -332,13 +334,13 @@ fn small_pill(key: &'static str, text: &str, on: bool, on_press: fn(&mut State))
         .radius(17.0)
         .center()
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
+        .glow_press(17.0)
         .on_press(on_press)
         .child(label(text.to_owned(), th::BODY_M, if on { th::text() } else { th::text2() }));
     b = if on {
-        b.fill(th::veil(if th::light() { 0.12 } else { 0.16 }))
+        b.fill(th::veil(if th::light() { 0.12 } else { 0.16 })).border(1.0, th::glass_border())
     } else {
-        b.fill(rune::Color::TRANSPARENT).hov(th::veil(0.08))
+        b.fill(rune::Color::TRANSPARENT).hov(th::glass_hover())
     };
     b
 }
@@ -403,8 +405,8 @@ fn compact_track_row(s: &State, t: &Track, src: ListSrc, key_prefix: &str, idx: 
         .radius(15.0)
         .center()
         .cursor(Cursor::Pointer)
-        .hov(th::veil(0.08))
-        .press_scale(th::PRESS)
+        .hov(th::glass_hover())
+        .glow_press(15.0)
         .on_press(move |s: &mut State| s.toggle_like(&t_like))
         .child(icon(if liked { &icons::HEART_FILL } else { &icons::HEART }, 15.0).color(heart_col));
 
@@ -457,15 +459,17 @@ fn compact_track_grid(s: &State, tracks: &[Track], src: ListSrc, key_prefix: &st
 fn top_artist_card(s: &State, ta: &TopArtist, size: f32, load: bool) -> El {
     let lang = s.lang;
     let id = ta.artist.id.clone();
-    let r = size * 0.5;
+    let pad = 10.0;
+    let art_s = (size - 2.0 * pad).max(80.0);
+    let r = art_s * 0.5;
     let pic = if load {
-        kit::cover(s, ta.artist.cover_template(), size, r)
+        kit::cover(s, ta.artist.cover_template(), art_s, r)
     } else {
-        kit::cover_placeholder(size, r)
+        kit::cover_placeholder(art_s, r)
     };
     let art = el()
-        .w(size)
-        .h(size)
+        .w(art_s)
+        .h(art_s)
         .radius(r)
         .child(pic)
         .child(el().absolute(0.0, 0.0).w_full().h_full().radius(r).fill(th::rgba(0x000000, 0.16)).gop(0.0, 1.0));
@@ -492,47 +496,59 @@ fn top_artist_card(s: &State, ta: &TopArtist, size: f32, load: bool) -> El {
         .role("button")
         .label(ta.artist.name.as_str())
         .w(size)
+        .px(pad)
+        .pt(pad)
+        .pb(12.0)
         .gap(10.0)
+        .radius(18.0)
         .items_center()
         .cursor(Cursor::Pointer)
         .hov_group()
-        .press_scale(0.98)
+        .hov(th::veil(if th::light() { 0.045 } else { 0.055 }))
         .on_press(move |s: &mut State| s.go(Page::Artist(id.clone())))
         .child(art)
         .child(
             col()
-                .w(size)
+                .w(art_s)
                 .gap(2.0)
                 .items_center()
                 .child(rank_row)
-                .child(label(ta.artist.name.clone(), th::CARD_NAME, th::text()).truncate().max_w(size).align(Align::Center))
-                .child(label(hours, th::TIME, th::text3()).truncate().max_w(size).align(Align::Center)),
+                .child(label(ta.artist.name.clone(), th::CARD_NAME, th::text()).truncate().max_w(art_s).align(Align::Center))
+                .child(label(hours, th::TIME, th::text3()).truncate().max_w(art_s).align(Align::Center)),
         )
+        .glow_press(18.0)
 }
 
 fn new_playlist_card(lang: Lang, size: f32) -> El {
     let title = S::NewPlaylist.get(lang);
+    let pad = 8.0;
+    let box_s = (size - 2.0 * pad).max(80.0);
     col()
         .key("lib-new-pl-card")
         .role("button")
         .label(title)
         .w(size)
+        .px(pad)
+        .pt(pad)
+        .pb(10.0)
         .gap(10.0)
+        .radius(16.0)
         .cursor(Cursor::Pointer)
-        .press_scale(0.98)
+        .hov(th::veil(if th::light() { 0.045 } else { 0.055 }))
         .on_press(|s: &mut State| s.ask_new_playlist(None))
         .child(
             row()
-                .w(size)
-                .h(size)
+                .key("lib-new-pl-box")
+                .w(box_s)
+                .h(box_s)
                 .radius(CARD_R)
                 .center()
-                .fill(th::veil(0.08))
-                .hov(th::veil(0.13))
-                .press(th::veil(0.17))
+                .fill(th::glass_fill())
+                .border(1.0, th::glass_border())
                 .child(icon(&icons::PLUS, 30.0).color(th::text2())),
         )
-        .child(label(title.to_owned(), th::CARD_NAME, th::text()).truncate().max_w(size))
+        .child(label(title.to_owned(), th::CARD_NAME, th::text()).truncate().max_w(box_s))
+        .glow_press(16.0)
 }
 
 fn overview(s: &State, w: f32) -> El {
@@ -550,11 +566,14 @@ fn overview(s: &State, w: f32) -> El {
         .role("button")
         .label(S::Liked.get(lang))
         .gap(14.0)
-        .py(4.0)
-        .pr(14.0)
+        .pl(10.0)
+        .pr(18.0)
+        .py(8.0)
+        .ml(-10.0)
         .items_center()
+        .radius(16.0)
         .cursor(Cursor::Pointer)
-        .press_scale(0.99)
+        .hov(th::veil(if th::light() { 0.045 } else { 0.055 }))
         .on_hover_change(|s: &mut State, over: bool, _tx: &mut rune::Tx| {
             if over {
                 s.lib_head_hover = Some("lib-ov-liked-h");
@@ -578,7 +597,8 @@ fn overview(s: &State, w: f32) -> El {
                         .child(section_chevron(s, "lib-ov-liked-h")),
                 )
                 .children(liked_count.map(|n| label(lang.tracks(n), th::SMALL, th::text3()))),
-        );
+        )
+        .glow_press(16.0);
     let mut liked_sec = col().key("lib-ov-liked").w_full().gap(12.0).child(row().w_full().child(liked_head));
     match &s.library.tracks {
         Load::Ready(v) if !v.is_empty() => {
@@ -782,8 +802,8 @@ fn disliked_track_row(s: &State, t: &Track, idx: usize, load_art: bool) -> El {
         .radius(17.0)
         .center()
         .cursor(Cursor::Pointer)
-        .hov(th::veil(0.10))
-        .press_scale(th::PRESS)
+        .hov(th::glass_hover())
+        .glow_press(17.0)
         .on_press(move |s: &mut State| s.undislike_track(&t_rm))
         .child(icon(&icons::CLOSE, 15.0).color(th::text2()));
     let dur = label(crate::player::fmt_time(t.duration_ms.unwrap_or(0)), th::TIME, th::text3()).w(44.0).align(Align::End);
@@ -828,8 +848,8 @@ fn disliked_artist_row(s: &State, a: &Artist, idx: usize, load_art: bool) -> El 
         .radius(17.0)
         .center()
         .cursor(Cursor::Pointer)
-        .hov(th::veil(0.10))
-        .press_scale(th::PRESS)
+        .hov(th::glass_hover())
+        .glow_press(17.0)
         .on_press(move |s: &mut State| s.undislike_artist(&a_rm))
         .child(icon(&icons::CLOSE, 15.0).color(th::text2()));
     row()

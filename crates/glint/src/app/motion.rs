@@ -64,6 +64,19 @@ impl Pop {
         self.spring(target, std::f32::consts::TAU / response, zeta, dt)
     }
 
+    /// Critically damped navigation spring (`dampingRatio = 1.0`) for page transitions:
+    /// settles smoothly into `1.0` with zero overshoot and preserves momentum when interrupted.
+    pub fn nav(&mut self, dt: f32, reduce_motion: bool) -> bool {
+        if self.t == 1.0 && self.v == 0.0 {
+            return false;
+        }
+        if reduce_motion {
+            (self.t, self.v) = (1.0, 0.0);
+            return true;
+        }
+        self.spring(1.0, std::f32::consts::TAU / 0.28, 1.0, dt)
+    }
+
     fn spring(&mut self, target: f32, omega: f32, zeta: f32, dt: f32) -> bool {
         let steps = (dt * 240.0).ceil().clamp(1.0, 30.0);
         let h = dt / steps;
@@ -84,8 +97,8 @@ impl Pop {
     }
 }
 
-/// Mouse-wheel scrolling handed off to RUNE's native spring (`Tx::scroll_to_with`) so notched wheel
-/// scrolling runs at the display's full refresh rate without rebuilding the view.
+/// Wheel forwarding for horizontal shelves. RUNE scrolls the page itself when the wheel lands
+/// on a vertical scroll container; a shelf only takes the page's wheel by claiming it here.
 #[derive(Clone, Debug, Default)]
 pub struct WheelGlide {
     pub key: String,
@@ -94,8 +107,8 @@ pub struct WheelGlide {
     pub active: bool,
 }
 
-/// Distance one wheel notch scrolls a page, in points (RUNE's default step is 40).
-pub const WHEEL_STEP: f32 = 70.0;
+/// Points one mouse-wheel notch scrolls. Also handed to RUNE as `wheel_line`.
+pub const WHEEL_STEP: f32 = 98.0;
 
 /// Spring used for notched mouse-wheel scrolling.
 const WHEEL_SPRING: rune::Spring = rune::Spring::new(0.24, 0.0);
@@ -188,7 +201,7 @@ impl WheelGlide {
     /// Applies a wheel delta (`dy` points, positive scrolling up) to scroll container `key`.
     pub fn wheel_to(&mut self, key: &str, dy: f32, now: f64, reduce: bool, tx: &mut rune::Tx) {
         let [offset, max] = page_scroll(key).unwrap_or([0.0, f32::MAX]);
-        let delta = -(dy / 40.0) * WHEEL_STEP;
+        let delta = -dy;
         let fresh = !self.active || self.key != key || now - self.at > 0.35 || (self.target - offset).abs() < 0.5 || (delta != 0.0 && (self.target - offset) * delta < 0.0);
         if fresh {
             self.key = key.to_owned();

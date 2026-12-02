@@ -1,5 +1,7 @@
 //! Blur pyramids and dynamic GPU textures (stage live readings, seek waveform, backdrop, art).
 
+use rune::wgpu;
+
 use super::{Gpu, HDR, PYR_FMT, Pipe};
 
 const MAX_LEVELS: u32 = 7;

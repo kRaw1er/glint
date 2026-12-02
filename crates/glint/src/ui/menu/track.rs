@@ -1,15 +1,15 @@
 //! Track context menu (row right-click / "..." button and player menu) and playlist picker.
 
-use rune::{Cx, El, Icon, PopupAnchor, el, row};
+use rune::{Cx, El, Icon, PopupAnchor, el, icon, row};
 
 use super::{Entry, flow_menu, height, place};
-use crate::app::{DownloadState, Page, Popover, Sheet, Source, State, Station, TrackMenu};
+use crate::app::{DownloadState, NpTab, Page, Popover, Sheet, Source, State, Station, TrackMenu};
 use crate::i18n::S;
 use crate::theme as th;
 use crate::ui::{
     icons,
     kit::{MENU_ROW, label, menu_row},
-    np, np_icons,
+    np_icons,
 };
 
 /// Yandex Music URL for a track.
@@ -26,7 +26,7 @@ pub fn track_line(t: &ym_api::Track) -> String {
     if who.is_empty() { t.full_title() } else { format!("{who} — {}", t.full_title()) }
 }
 
-fn track_entries(s: &State, m: &TrackMenu, h: f32) -> Vec<Entry> {
+fn track_entries(s: &State, m: &TrackMenu) -> Vec<Entry> {
     if m.choosing {
         return playlist_choices(s, &m.track);
     }
@@ -34,110 +34,33 @@ fn track_entries(s: &State, m: &TrackMenu, h: f32) -> Vec<Entry> {
     let t = &m.track;
     let mut out: Vec<Entry> = Vec::new();
     let row_of = |key: &'static str, ic: &'static Icon, text: &str| menu_row(key, ic, text, false);
+    let group = |out: &mut Vec<Entry>| {
+        if !out.is_empty() && !matches!(out.last(), Some(Entry::Divider)) {
+            out.push(Entry::Divider);
+        }
+    };
     let is_current = match m.queue_index {
         Some(i) => s.player.index == Some(i),
         None => s.current().is_some_and(|c| c.id == t.id),
     };
 
-    if !m.player {
-        if is_current {
-            let (ic, name) = if s.player.playing { (&icons::PAUSE, S::Pause) } else { (&icons::PLAY, S::Resume) };
-            out.push(Entry::Row(row_of("tm-pause", ic, name.get(lang)).on_press(|s: &mut State| {
-                s.close_track_menu();
-                s.toggle_pause();
-            })));
-        } else if let Some(i) = m.queue_index {
-            out.push(Entry::Row(row_of("tm-play", &icons::PLAY, S::Play.get(lang)).on_press(move |s: &mut State| {
-                s.close_track_menu();
-                s.play_index(i);
-            })));
-        } else {
-            let tr = t.clone();
-            out.push(Entry::Row(row_of("tm-play", &icons::PLAY, S::Play.get(lang)).on_press(move |s: &mut State| {
-                s.close_track_menu();
-                s.play_queue(vec![tr.clone()], 0, Source::Manual);
-            })));
-            if s.current().is_some() {
-                let tr = t.clone();
-                out.push(Entry::Row(row_of("tm-next", &icons::QUEUE_NEXT, S::PlayNext.get(lang)).on_press(move |s: &mut State| {
-                    s.close_track_menu();
-                    s.queue_next(tr.clone());
-                })));
-                let tr = t.clone();
-                out.push(Entry::Row(row_of("tm-queue", &icons::QUEUE_ADD, S::AddToQueue.get(lang)).on_press(move |s: &mut State| {
-                    s.close_track_menu();
-                    s.queue_last(tr.clone());
-                })));
-            }
-        }
-    }
-    if !m.player || np::compact_player(s, h) {
-        let station = Station::Track(t.id.clone());
-        let name = t.full_title();
-        out.push(Entry::Row(row_of("tm-wave", &icons::SPARKLE, S::WaveByTrack.get(lang)).on_press(move |s: &mut State| {
-            s.close_track_menu();
-            s.start_station(&station, &name);
-        })));
-    }
-    if !m.player
-        && let Some(i) = m.queue_index
-        && Some(i) > s.player.index
-    {
-        out.push(Entry::Row(row_of("tm-remove", &icons::CLOSE, S::RemoveFromQueue.get(lang)).on_press(move |s: &mut State| {
-            s.close_track_menu();
-            s.remove_from_queue(i);
-        })));
-    }
-
-    if !out.is_empty() {
-        out.push(Entry::Divider);
-    }
-    if !m.player {
-        let liked = s.is_liked(&t.id);
-        let tr = t.clone();
-        out.push(Entry::Row(row_of("tm-like", if liked { &icons::HEART_FILL } else { &icons::HEART }, if liked { S::Unlike.get(lang) } else { S::Like.get(lang) }).on_press(
+    // 1. Primary actions (Yandex Music order: Like · My Wave by track · Download)
+    let liked = s.is_liked(&t.id);
+    let tr_like = t.clone();
+    out.push(Entry::Row(
+        row_of("tm-like", if liked { &icons::HEART_FILL } else { &icons::HEART }, if liked { S::Unlike.get(lang) } else { S::Like.get(lang) }).on_press(
             move |s: &mut State| {
                 s.close_track_menu();
-                s.toggle_like(&tr);
+                s.toggle_like(&tr_like);
             },
-        )));
-    } else {
-        let bad = t.clone();
-        out.push(Entry::Row(row_of("tm-dislike", &icons::DISLIKE, S::Dislike.get(lang)).on_press(move |s: &mut State| {
-            s.close_track_menu();
-            s.dislike(&bad);
-        })));
-    }
-    out.push(Entry::Row(row_of("tm-add-pl", &icons::PLAYLIST_ADD, S::AddToPlaylist.get(lang)).on_press(|s: &mut State| {
-        s.want_playlists();
-        if let Some(m) = &mut s.track_menu {
-            m.choosing = true;
-        }
+        ),
+    ));
+    let station = Station::Track(t.id.clone());
+    let name = t.full_title();
+    out.push(Entry::Row(row_of("tm-wave", &icons::SPARKLE, S::WaveByTrack.get(lang)).on_press(move |s: &mut State| {
+        s.close_track_menu();
+        s.start_station(&station, &name);
     })));
-    if !m.player
-        && let Some((uid, kind)) = s.open_own_playlist()
-        && s.detail.tracks.iter().any(|x| x.id == t.id)
-    {
-        let tr = t.clone();
-        out.push(Entry::Row(row_of("tm-rm-pl", &icons::TRASH, S::RemoveFromPlaylist.get(lang)).on_press(move |s: &mut State| s.remove_from_playlist(uid, kind, &tr))));
-    }
-
-    let here = |p: &Page| s.page == *p && !s.np_open;
-    let album = t.albums.first().map(|a| a.id.clone()).filter(|id| !here(&Page::Album(id.clone())));
-    let artists: Vec<&ym_api::Artist> = t.artists.iter().filter(|a| !a.id.is_empty() && !here(&Page::Artist(a.id.clone()))).take(3).collect();
-    if album.is_some() || !artists.is_empty() {
-        out.push(Entry::Divider);
-    }
-    if let Some(id) = album {
-        out.push(Entry::Row(row_of("tm-album", &icons::DISC, S::GoToAlbum.get(lang)).on_press(move |s: &mut State| s.go(Page::Album(id.clone())))));
-    }
-    for (i, a) in artists.into_iter().enumerate() {
-        let id = a.id.clone();
-        let text = if i == 0 && t.artists.len() == 1 { S::GoToArtist.get(lang) } else { a.name.as_str() };
-        out.push(Entry::Row(menu_row(format!("tm-artist-{i}"), &icons::USER, text, false).on_press(move |s: &mut State| s.go(Page::Artist(id.clone())))));
-    }
-
-    out.push(Entry::Divider);
     if matches!(s.downloads.get(&t.id), Some(DownloadState::Done)) {
         let download = t.clone();
         out.push(Entry::Row(row_of("tm-delete-download", &icons::TRASH, S::DeleteDownload.get(lang)).on_press(move |s: &mut State| {
@@ -151,6 +74,79 @@ fn track_entries(s: &State, m: &TrackMenu, h: f32) -> Vec<Entry> {
             s.ask_download(vec![download.clone()]);
         })));
     }
+
+    // 2. Queue actions (for track rows and queued tracks)
+    if !m.player {
+        let has_queue_actions = (m.queue_index.is_none() && s.current().is_some() && !is_current)
+            || m.queue_index.is_some_and(|i| Some(i) > s.player.index);
+        if has_queue_actions {
+            group(&mut out);
+        }
+        if m.queue_index.is_none() && s.current().is_some() && !is_current {
+            let tr = t.clone();
+            out.push(Entry::Row(row_of("tm-next", &icons::QUEUE_NEXT, S::PlayNext.get(lang)).on_press(move |s: &mut State| {
+                s.close_track_menu();
+                s.queue_next(tr.clone());
+            })));
+            let tr = t.clone();
+            out.push(Entry::Row(row_of("tm-queue", &icons::QUEUE_ADD, S::AddToQueue.get(lang)).on_press(move |s: &mut State| {
+                s.close_track_menu();
+                s.queue_last(tr.clone());
+            })));
+        }
+        if let Some(i) = m.queue_index
+            && Some(i) > s.player.index
+        {
+            out.push(Entry::Row(row_of("tm-remove", &icons::CLOSE, S::RemoveFromQueue.get(lang)).on_press(move |s: &mut State| {
+                s.close_track_menu();
+                s.remove_from_queue(i);
+            })));
+        }
+    }
+
+    // 3. Feedback, playlists & lyrics (Dislike · Add to playlist · Remove from playlist · Show lyrics)
+    group(&mut out);
+    let disliked = s.is_disliked(&t.id);
+    let tr_bad = t.clone();
+    out.push(Entry::Row(
+        row_of("tm-dislike", &icons::DISLIKE, if disliked { S::RemoveDislike.get(lang) } else { S::Dislike.get(lang) }).on_press(move |s: &mut State| {
+            s.close_track_menu();
+            s.toggle_dislike(&tr_bad);
+        }),
+    ));
+    out.push(Entry::Row(
+        row_of("tm-add-pl", &icons::PLAYLIST_ADD, S::AddToPlaylist.get(lang))
+            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(th::text3()))
+            .on_press(|s: &mut State| {
+                s.want_playlists();
+                if let Some(m) = &mut s.track_menu {
+                    m.choosing = true;
+                }
+            }),
+    ));
+    if !m.player
+        && let Some((uid, kind)) = s.open_own_playlist()
+        && s.detail.tracks.iter().any(|x| x.id == t.id)
+    {
+        let tr = t.clone();
+        out.push(Entry::Row(row_of("tm-rm-pl", &icons::TRASH, S::RemoveFromPlaylist.get(lang)).on_press(move |s: &mut State| s.remove_from_playlist(uid, kind, &tr))));
+    }
+    let show_lyrics = !(s.np_open && s.np_panel() == NpTab::Lyrics && is_current);
+    if show_lyrics {
+        let tr_lyr = t.clone();
+        let cur = is_current;
+        out.push(Entry::Row(row_of("tm-lyrics", &np_icons::LYRICS, S::ShowLyrics.get(lang)).on_press(move |s: &mut State| {
+            s.close_track_menu();
+            if !cur {
+                s.play_queue(vec![tr_lyr.clone()], 0, Source::Manual);
+            }
+            s.set_np_tab(NpTab::Lyrics);
+            s.set_np(true);
+        })));
+    }
+
+    // 4. Share / copy & navigate (Copy link · Copy title · Go to album · Go to artist)
+    group(&mut out);
     let link = track_link(t);
     out.push(Entry::Row(row_of("tm-share", &icons::COPY, S::CopyLink.get(lang)).on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
         s.close_track_menu();
@@ -166,7 +162,20 @@ fn track_entries(s: &State, m: &TrackMenu, h: f32) -> Vec<Entry> {
         s.toast(text);
     })));
 
-    out.push(Entry::Divider);
+    let here = |p: &Page| s.page == *p && !s.np_open;
+    let album = t.albums.first().map(|a| a.id.clone()).filter(|id| !here(&Page::Album(id.clone())));
+    let artists: Vec<&ym_api::Artist> = t.artists.iter().filter(|a| !a.id.is_empty() && !here(&Page::Artist(a.id.clone()))).take(3).collect();
+    if let Some(id) = album {
+        out.push(Entry::Row(row_of("tm-album", &icons::DISC, S::GoToAlbum.get(lang)).on_press(move |s: &mut State| s.go(Page::Album(id.clone())))));
+    }
+    for (i, a) in artists.into_iter().enumerate() {
+        let id = a.id.clone();
+        let text = if i == 0 && t.artists.len() == 1 { S::GoToArtist.get(lang) } else { a.name.as_str() };
+        out.push(Entry::Row(menu_row(format!("tm-artist-{i}"), &icons::USER, text, false).on_press(move |s: &mut State| s.go(Page::Artist(id.clone())))));
+    }
+
+    // 5. Player tools & track info
+    group(&mut out);
     if m.player && (s.np_open || s.page == Page::Home) {
         let anchor = match &m.anchor {
             PopupAnchor::Key(key) => key.clone(),
@@ -189,7 +198,7 @@ fn track_entries(s: &State, m: &TrackMenu, h: f32) -> Vec<Entry> {
         })));
     }
     let tr = t.clone();
-    out.push(Entry::Row(row_of("tm-details", &icons::INFO, S::Details.get(lang)).on_press(move |s: &mut State| s.open_sheet(Sheet::Track(Box::new(tr.clone()))))));
+    out.push(Entry::Row(row_of("tm-details", &icons::INFO, S::AboutTrack.get(lang)).on_press(move |s: &mut State| s.open_sheet(Sheet::Track(Box::new(tr.clone()))))));
     out
 }
 
@@ -221,7 +230,7 @@ fn playlist_choices(s: &State, t: &ym_api::Track) -> Vec<Entry> {
 /// Renders the open or closing track context menu.
 pub fn overlay(s: &State, cx: &Cx<State>, w: f32, h: f32) -> El {
     let Some(m) = &s.track_menu else { return el() };
-    let list = track_entries(s, m, h);
+    let list = track_entries(s, m);
     let flow = place(cx, &m.anchor, height(&list), w, h);
     flow_menu("tmenu", s.tmenu.t, s.tmenu_open, &flow, list, State::close_track_menu)
 }

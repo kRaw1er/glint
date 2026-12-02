@@ -1,10 +1,11 @@
 //! Glass presets, slot helpers, and per-slot uniform staging for UI effects.
 
 use rune::render::{Instance, KIND_EFFECT};
+use rune::wgpu;
 use rune_fx::{Fx, FxLayer, FxSlot, Shape, SparkleParams, rgb};
 
 use super::gpu::{Gpu, Pipe, Region, U};
-use super::{BARS, BUTTERFLY, FIELD, GLASS, Gfx, MORPH, SHAPE, SNAP, SPARKLES, STAGE, VEIL, WAVE_N, hex3, off_kind};
+use super::{BARS, BUTTERFLY, FIELD, GLASS, Gfx, MORPH, RIPPLE, SHAPE, SNAP, SPARKLES, STAGE, VEIL, WAVE_N, hex3, off_kind};
 use crate::app::State;
 use crate::theme;
 
@@ -45,14 +46,14 @@ struct Spec {
 }
 
 const SPECS: [Spec; 4] = [
-    // Dock: optical frost with a quiet 2px border and no drop shadow.
-    Spec { refr: 12.0, edge: 18.0, chroma: 0.16, blur: 15.0, sat: 1.20, ambient: 0.03, spec: 0.10, spec_exp: 24.0, rim: 0.12, rim_w: 2.0, tint: 0.30 },
-    // Card
-    Spec { refr: 9.0, edge: 14.0, chroma: 0.14, blur: 12.0, sat: 1.16, ambient: 0.03, spec: 0.09, spec_exp: 24.0, rim: 0.11, rim_w: 2.0, tint: 0.26 },
-    // Chip: clean glass buttons and status pills with a quiet 1px edge.
-    Spec { refr: 5.0, edge: 8.0, chroma: 0.08, blur: 11.0, sat: 1.18, ambient: 0.03, spec: 0.08, spec_exp: 24.0, rim: 0.08, rim_w: 1.0, tint: 0.22 },
-    // Menu: frosted glass; the menu card itself draws the 2px outer border.
-    Spec { refr: 2.0, edge: 8.0, chroma: 0.0, blur: 16.0, sat: 1.38, ambient: 0.0, spec: 0.0, spec_exp: 24.0, rim: 0.0, rim_w: 0.0, tint: 0.18 },
+    // Dock: deep obsidian smoked liquid glass with bright directional corner specular rim.
+    Spec { refr: 9.5, edge: 18.0, chroma: 0.12, blur: 22.0, sat: 1.22, ambient: 0.032, spec: 0.19, spec_exp: 18.0, rim: 0.13, rim_w: 1.25, tint: 0.64 },
+    // Card: floating obsidian liquid-glass card with soft bokeh bleed and crisp specular rim.
+    Spec { refr: 9.0, edge: 16.0, chroma: 0.11, blur: 26.0, sat: 1.26, ambient: 0.036, spec: 0.20, spec_exp: 18.0, rim: 0.14, rim_w: 1.25, tint: 0.56 },
+    // Chip: crisp obsidian circular buttons and eyebrow pills with clear luminous rim.
+    Spec { refr: 6.0, edge: 11.0, chroma: 0.08, blur: 14.0, sat: 1.20, ambient: 0.038, spec: 0.21, spec_exp: 16.0, rim: 0.14, rim_w: 1.2, tint: 0.62 },
+    // Menu: deep obsidian frost-black popover with wide bicubic blur and luminous liquid-glass rim.
+    Spec { refr: 4.5, edge: 12.0, chroma: 0.05, blur: 28.0, sat: 1.24, ambient: 0.028, spec: 0.18, spec_exp: 20.0, rim: 0.12, rim_w: 1.2, tint: 0.70 },
 ];
 
 pub(super) struct Job {
@@ -103,6 +104,7 @@ pub(super) struct FrameCtx<'a> {
 pub(super) struct SlotSummary {
     pub(super) moving: bool,
     pub(super) ribbon_moving: bool,
+    pub(super) morph_moving: bool,
     pub(super) flows: bool,
     pub(super) audio_reactive: bool,
     pub(super) shapes_present: bool,
@@ -171,7 +173,7 @@ impl Gfx {
         self.layers.clear();
         self.placements.clear();
 
-        let mut summary = SlotSummary { moving: false, ribbon_moving: false, flows: false, audio_reactive: false, shapes_present: false, bars_n: 0 };
+        let mut summary = SlotSummary { moving: false, ribbon_moving: false, morph_moving: false, flows: false, audio_reactive: false, shapes_present: false, bars_n: 0 };
         let mut morph_stepped = false;
         let mut active_pyrs: Vec<(Region, u8)> = Vec::new();
 
@@ -212,21 +214,21 @@ impl Gfx {
                     let (mut refr, mut chroma, mut blur) = if has_snap { (s.refr, s.chroma, s.blur) } else { (0.0, 0.0, 0.0) };
                     let base_tint = if is_light {
                         match variant {
-                            0 => 0.72,
-                            1 => 0.68,
-                            2 => 0.62,
-                            _ => 0.66,
+                            0 => 0.74,
+                            1 => 0.72,
+                            2 => 0.66,
+                            _ => 0.76,
                         }
                     } else {
                         s.tint
                     };
-                    let mut tint = base_tint + 0.08 * hover + 0.14 * press;
+                    let mut tint = base_tint + 0.07 * hover + 0.12 * press;
                     if !ctx.shaders {
                         (refr, chroma, blur) = (0.0, 0.0, 0.0);
                         tint += 0.25;
                     }
                     let mut u = base(i, k, ctx.pass_size, ctx.srgb, ctx.t, 0.0, false);
-                    let reach = refr * k + 8.0 * k;
+                    let reach = (refr + blur * 0.55).min(42.0) * k + 8.0 * k;
                     let [x, y, w, h] = i.rect;
                     let (region, tag, shared) = if has_snap && blur > 0.0 {
                         let pw = ctx.pass_size[0] as f32;
@@ -259,11 +261,13 @@ impl Gfx {
                         0.0
                     };
                     let sat = if is_light { s.sat.min(0.95) } else { s.sat };
+                    let glass_tint = if is_light { [0.985, 0.988, 0.996] } else { [0.028, 0.031, 0.039] };
                     u.p0 = [refr * k, s.edge * k, chroma, sigma];
                     u.p1 = [0.0, sat, 0.0, s.ambient];
                     u.p2 = [s.spec, s.spec_exp, s.rim, s.rim_w];
                     u.p3 = [0.0, 1.0 - hide, -0.9, 2.0];
-                    u.tint = rgb4(ctx.canvas, tint.clamp(0.0, 0.95));
+                    u.p4 = [0.0, 0.0, 0.0, 0.0];
+                    u.tint = rgb4(glass_tint, tint.clamp(0.0, 0.95));
                     u.ink = rgb4(ctx.ink, 0.0);
                     let u = gpu.stage(ctx.device, &u);
                     self.jobs.push((n as u32, Job { pipe: Pipe::Glass, u, region, tag, shared }));
@@ -316,13 +320,37 @@ impl Gfx {
                     let u = gpu.stage(ctx.device, &u);
                     self.jobs.push((n as u32, Job { pipe: Pipe::Morph, u, region: None, tag: 0, shared: false }));
                     self.morph_on |= run;
-                    summary.audio_reactive |= run;
-                    summary.moving |= run;
+                    summary.morph_moving |= run;
                 }
                 BARS => self.stage_bars(gpu, SlotRef { idx: n as u32, inst: i, scale: k, data: d }, ctx, &mut summary),
                 STAGE => self.stage_player(gpu, SlotRef { idx: n as u32, inst: i, scale: k, data: d }, ctx, &mut summary),
                 SHAPE => self.stage_shape(gpu, SlotRef { idx: n as u32, inst: i, scale: k, data: d }, ctx, &mut summary),
                 BUTTERFLY => self.stage_butterfly(gpu, SlotRef { idx: n as u32, inst: i, scale: k, data: d }, ctx, &mut summary),
+                RIPPLE => {
+                    if !ctx.shaders {
+                        continue;
+                    }
+                    let age = d[2].max(0.0);
+                    let dur = 0.56f32;
+                    if age >= dur {
+                        continue;
+                    }
+                    let mut u = base(i, k, ctx.pass_size, ctx.srgb, ctx.t, 0.0, true);
+                    let ox = d[0].clamp(0.0, 1.0) * i.rect[2];
+                    let oy = d[1].clamp(0.0, 1.0) * i.rect[3];
+                    u.p0 = [ox, oy, age, dur];
+                    let is_light = theme::light();
+                    let solid = d[3] > 0.5;
+                    let (col, strength) = match (is_light, solid) {
+                        (false, false) | (true, true) => ([1.0, 1.0, 1.0], 0.40),
+                        (false, true) => ([0.05, 0.06, 0.09], 0.24),
+                        (true, false) => ([0.10, 0.11, 0.14], 0.18),
+                    };
+                    u.tint = rgb4(col, strength);
+                    let u = gpu.stage(ctx.device, &u);
+                    self.jobs.push((n as u32, Job { pipe: Pipe::Ripple, u, region: None, tag: 0, shared: false }));
+                    summary.moving = true;
+                }
                 SNAP => {
                     // Snapshot slots only trigger backdrop capture; nothing is staged or drawn.
                     active_pyrs.clear();

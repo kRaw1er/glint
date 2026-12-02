@@ -28,8 +28,10 @@ use crate::palette::Palette;
 use crate::store::{DownloadStore, QualityPref, Settings, Store};
 
 pub use content::playlist_owner_display;
-pub use model::{CardMenu, DownloadActivity, FromName, Library, Lives, LyricsUi, Player, PlayingFrom, Popover, RowDrag, Sheet, Source, Station, Toast, TrackMenu, WaveChoice};
-pub use motion::{LYRIC_LEAD_MS, PAGE_KEY, Pop, WheelGlide, clear_scroll, page_scroll, report_scroll, scroll_thumb};
+pub use model::{
+    CardMenu, ClickRipple, DownloadActivity, FromName, Library, Lives, LyricsUi, Player, PlayingFrom, Popover, RowDrag, Sheet, Source, Station, Toast, TrackMenu, WaveChoice,
+};
+pub use motion::{LYRIC_LEAD_MS, PAGE_KEY, Pop, WHEEL_STEP, WheelGlide, clear_scroll, page_scroll, report_scroll, scroll_thumb};
 pub use types::{
     AlbumSort, ArtistSort, Detail, DiscKind, DiscSort, DislikeTab, DownloadFail, DownloadState, LibTab, Load, LoginUi, NpTab, Page, PinnedItem, PlaylistSort, PlaylistTab,
     SearchTab, SearchUi, Session, TrackSort, album_kind_name, release_kind_name,
@@ -125,6 +127,7 @@ pub struct State {
     pub wheel_seen: Vec<String>,
     pub wave_name: Option<String>,
     pub liked: HashSet<String>,
+    pub disliked: HashSet<String>,
     pub liked_items: HashSet<String>,
     pub likes_loaded: bool,
     pub swarm: crate::bugs::Swarm,
@@ -162,6 +165,9 @@ pub struct State {
     pub settings_open: bool,
     pub settings_pop: Pop,
     pub bar_pop: Pop,
+    pub page_pop: Pop,
+    /// Direction of the active page transition: `0.0` root switch, `+1.0` forward/drill-in, `-1.0` back.
+    pub page_dir: f32,
     pub settings_tab: crate::ui::settings::SetTab,
     /// The search at the top of the Settings sidebar.
     pub settings_find: TextEdit,
@@ -186,9 +192,10 @@ pub struct State {
     pub wave_arc: f32,
     pub wave_arc_to: f32,
     pub wave_arc_vel: f32,
-    pub garden_hover: Option<&'static str>,
     pub lib_head_hover: Option<&'static str>,
     pub wave_hover: Option<String>,
+    /// Active hover/scrub preview over a track seek bar: `(bar_key, frac, local_x)`.
+    pub seek_hover: Option<(&'static str, f32, f32)>,
     pub glide: WheelGlide,
     pub scroll_memory: HashMap<String, f32>,
     pub scroll_restore: Option<(String, f32, f64)>,
@@ -212,6 +219,9 @@ pub struct State {
     pub fkcensor_checked: f64,
     pub toasts: Vec<Toast>,
     pub toast_seq: u64,
+    pub ripples: Vec<ClickRipple>,
+    pub ripple_seq: u64,
+    pub last_ripple_press: Option<(f64, [f32; 2])>,
     pub settings_dirty_at: Option<f64>,
     pub playback_dirty: bool,
     pub playback_saved_at: f64,
@@ -229,15 +239,11 @@ pub struct State {
     pub autoplay: bool,
     pub launch_play: bool,
     pub launch: Option<crate::ui::splash::Launch>,
-    pub sys_light: bool,
-    pub sys_checked: f64,
+    pub sys_light: Cell<bool>,
     pub lrc_usable: bool,
     pub fx_pulse: Live<[f32; 2]>,
     pub fx_phase: bool,
     pub fx_next: f64,
-    pub caret_sig: u64,
-    pub caret_since: f64,
-    pub caret_visible: bool,
     pub bugs_at: f64,
     pub lyrics_gen: u64,
     pub boot_gen: u64,
@@ -302,7 +308,7 @@ impl State {
                 seek_dock_thumb: Live::new([0.0, 0.0, 12.0, 12.0]),
                 seek_np: Live::new([0.0, 0.0, 0.0, 4.0]),
                 seek_np_thumb: Live::new([0.0, 0.0, 12.0, 12.0]),
-                seek_home: Live::new([0.0, 0.0, 0.0, 3.0]),
+                seek_home: Live::new([0.0, 0.0, 0.0, 3.5]),
                 seek_home_thumb: Live::new([0.0, 2.0, 10.0, 10.0]),
             },
             seek_w_dock: Cell::new(0.0),
@@ -337,6 +343,7 @@ impl State {
             wheel_seen: Vec::new(),
             wave_name: None,
             liked: HashSet::new(),
+            disliked: HashSet::new(),
             library: Library::default(),
             search: SearchUi::default(),
             detail: Detail::default(),
@@ -361,6 +368,7 @@ impl State {
                 next_loading: None,
                 source: Source::Manual,
                 wave_fetching: false,
+                wave_advance_pending: false,
                 wave_gen: 0,
                 sim_started: false,
                 eq,
@@ -368,6 +376,9 @@ impl State {
                 seek_hold: None,
                 current_audio: None,
                 next_audio: None,
+                stream_data: None,
+                next_stream_data: None,
+                buffered_frac: 0.0,
             },
             lyrics: LyricsUi::default(),
             np_open: false,
@@ -395,6 +406,8 @@ impl State {
             settings_open: false,
             settings_pop: Pop::default(),
             bar_pop: Pop::default(),
+            page_pop: Pop { t: 1.0, v: 0.0 },
+            page_dir: 0.0,
             settings_tab: crate::ui::settings::SetTab::default(),
             settings_find: TextEdit::default(),
             settings_found: None,
@@ -422,9 +435,9 @@ impl State {
             glide: WheelGlide::default(),
             scroll_memory: HashMap::new(),
             scroll_restore: None,
-            garden_hover: None,
             lib_head_hover: None,
             wave_hover: None,
+            seek_hover: None,
             restore_kick_at: 0.0,
             remax: false,
             art_landed: 0,
@@ -445,6 +458,9 @@ impl State {
             fkcensor_checked: -600.0,
             toasts: Vec::new(),
             toast_seq: 0,
+            ripples: Vec::new(),
+            ripple_seq: 0,
+            last_ripple_press: None,
             settings_dirty_at: None,
             playback_dirty: false,
             playback_saved_at: 0.0,
@@ -462,15 +478,11 @@ impl State {
             autoplay: !headless && std::env::var_os("GLINT_AUTOPLAY").is_some(),
             launch_play: false,
             launch: None,
-            sys_light: false,
-            sys_checked: -100.0,
+            sys_light: Cell::new(false),
             lrc_usable: false,
             fx_pulse: Live::new([0.0, 0.0]),
             fx_phase: false,
             fx_next: 0.0,
-            caret_sig: 0,
-            caret_since: 0.0,
-            caret_visible: true,
             bugs_at: 0.0,
             lyrics_gen: 0,
             boot_gen: 0,
@@ -495,31 +507,6 @@ impl State {
         }
     }
 
-    /// Signature of the currently focused text input (field id, text, anchor, focus), or `None`
-    /// when no text input has focus. Used to reset and drive the 530 ms caret blink timer.
-    pub fn focused_edit_sig(&self) -> Option<u64> {
-        use std::hash::{Hash, Hasher};
-        let fields: [(u8, &TextEdit); 6] = [
-            (1, &self.search.edit),
-            (2, &self.library.filter),
-            (3, &self.detail.filter),
-            (4, &self.settings_find),
-            (5, &self.name_edit),
-            (6, &self.login.token),
-        ];
-        for (id, edit) in fields {
-            if edit.focused {
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                id.hash(&mut h);
-                edit.text.hash(&mut h);
-                edit.anchor.hash(&mut h);
-                edit.focus.hash(&mut h);
-                return Some(h.finish() | 1);
-            }
-        }
-        None
-    }
-
     /// Clears focus flags across all text inputs (used on page switches and modal open/close).
     pub fn blur_edits(&mut self) {
         self.search.edit.focused = false;
@@ -540,8 +527,8 @@ impl State {
         self.wheel_waves.len().max(1)
     }
 
-    /// Returns the blinking caret colour for a focused text input (transparent whenever unfocused).
+    /// Returns the caret colour for a focused text input (RUNE blinks it natively at the OS rate).
     pub fn caret_color(&self, focused: bool, base: rune::Color) -> rune::Color {
-        if focused && (self.caret_visible || self.headless) { base } else { rune::Color::TRANSPARENT }
+        if focused { base } else { rune::Color::TRANSPARENT }
     }
 }

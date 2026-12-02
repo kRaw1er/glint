@@ -1,22 +1,19 @@
-//! Search page: debounced query input, search & listening history, mood tiles, and categorized results.
+//! Search page: debounced query input, search & listening history, shelves, and categorized results.
 
 use rune::{Cursor, El, TextStyle, Transition, Tx, col, el, icon, row, text_input};
-use ym_api::{SearchResult, ShelfKind, WAVE_PRESETS};
+use ym_api::{SearchResult, ShelfKind};
 
-use super::garden::garden_hover;
 use super::home::shelf;
 use super::shared::{
-    GRID_GAP, album_card_lazy, artist_card_lazy, card_row_h, column, fit, heading_side, hscroll, hscroll_range, playlist_card_lazy, row_arrows, start_wave_with, track_list,
-    virtual_grid, wave_hue, wave_title,
+    GRID_GAP, album_card_lazy, artist_card_lazy, card_row_h, fit, heading_side, hscroll, hscroll_range, playlist_card_lazy, row_arrows, track_list, virtual_grid,
 };
-use crate::app::{Load, Page, SearchTab, Source, State};
+use crate::app::{Load, Page, SearchTab, State};
 use crate::i18n::{Lang, S};
 use crate::theme as th;
-use crate::ui::blobs::{self, Fill, Look};
 use crate::ui::shapes::Ill;
 use crate::ui::{
     icons,
-    kit::{self, Hover as _, ListSrc, ROW_H, label},
+    kit::{self, GlowPress as _, Hover as _, ListSrc, ROW_H, label},
 };
 
 const FIELD: TextStyle = TextStyle::new(15.0, 400.0).family(th::SANS).lh(20.0);
@@ -78,7 +75,9 @@ pub(super) fn search(s: &State, w: f32) -> El {
                 3,
             ));
         }
-        body = body.child(suggestions(s, w));
+        if let Some(sugg) = suggestions(s, w) {
+            body = body.child(sugg);
+        }
         return kit::scroll_page("search", body);
     }
 
@@ -236,13 +235,12 @@ fn history(s: &State) -> El {
                 .pr(6.0)
                 .gap(7.0)
                 .items_center()
-                .radius(10.0)
+                .radius(17.0)
                 .cursor(Cursor::Pointer)
-                .press_scale(th::PRESS)
-                .fill(th::veil(0.04))
-                .border(1.0, th::veil(0.07))
-                .hov(th::veil(0.05))
-                .press(th::veil(0.09))
+                .glow_press(17.0)
+                .fill(th::glass_fill())
+                .border(1.0, th::glass_border())
+                .hov(th::glass_hover())
                 .hov_group()
                 .transition(kit::pop_in(0.92, 0.0, th::SOFT))
                 .on_press(move |s: &mut State| s.search_again(&again))
@@ -255,97 +253,17 @@ fn history(s: &State) -> El {
     col().key("sh").gap(10.0).child(head).child(pills)
 }
 
-fn hue_color(h: f32) -> rune::Color {
-    let (s, l) = (0.75f32, 0.55f32);
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let hp = h.rem_euclid(360.0) / 60.0;
-    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
-    let (r, g, b) = match hp as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = l - c * 0.5;
-    rune::Color { r: r + m, g: g + m, b: b + m, a: 1.0 }
-}
-
-fn mood_playing(s: &State, id: &str) -> bool {
-    s.current().is_some() && matches!(&s.player.source, Source::Wave { preset, .. } if preset == id)
-}
-
-fn mood_tile(s: &State, id: &'static str, w: f32, h: f32) -> El {
-    let on = mood_playing(s, id);
-    let name = wave_title(id).get(s.lang);
-    let hue = wave_hue(id);
-    let seed = (id.bytes().fold(5u32, |a, b| a.wrapping_mul(33).wrapping_add(u32::from(b))) % 997) as f32 + 0.5;
-    let hot = !kit::under() && s.garden_hover == Some(id);
-    let side = (h * 0.78).floor();
-    let tint = |a: f32| hue_color(hue).alpha(a);
-    let (hint_icon, hint) = match (on, s.player.playing) {
-        (true, true) => (&icons::PAUSE, S::Pause),
-        (true, false) => (&icons::PLAY, S::Resume),
-        (false, _) => (&icons::PLAY, S::Listen),
-    };
-    let art = blobs::shape(format!("wt-shape-{id}"), blobs::mood_family(id), seed, Fill::Hue(hue), Look { chosen: false, hovered: hot, order: 0 }, side, side)
-        .absolute(w - side - 10.0, (h - side) * 0.5);
-    row()
-        .key(format!("wt-{id}"))
-        .role("button")
-        .label(name)
-        .checked(on)
-        .w(w)
-        .h(h)
-        .pl(14.0)
-        .items_center()
-        .radius(12.0)
-        .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
-        .fill(th::veil(if hot { 0.075 } else { 0.045 }))
-        .border(1.0, tint(if on { 0.55 } else if hot { 0.28 } else { 0.15 }))
-        .hov_group()
-        .transition(Transition::none())
-        .on_hover_change(garden_hover(id))
-        .on_press(move |s: &mut State| if mood_playing(s, id) { s.toggle_pause() } else { start_wave_with(s, id) })
-        .child(el().absolute(0.0, 0.0).w_full().h_full().radius(12.0).fill(tint(if on { 0.14 } else if hot { 0.095 } else { 0.055 })))
-        .child(art)
-        .child(
-            col().gap(3.0).max_w(w - side - 30.0).child(label(name.to_owned(), th::name_on(17.0), th::text()).truncate()).child(
-                row()
-                    .gap(5.0)
-                    .items_center()
-                    .child(icon(hint_icon, 11.0).color(th::text2()).gop(0.0, 1.0))
-                    .child(label(hint.get(s.lang).to_owned(), th::SMALL, th::text2()).gop(0.0, 1.0)),
-            ),
-        )
-}
-
-fn suggestions(s: &State, w: f32) -> El {
-    let lang = s.lang;
-    let cw = column(w);
-    let gap = 10.0;
-    let cols = if cw >= 640.0 { 4.0 } else { 2.0 };
-    let tile = ((cw - gap * (cols - 1.0)) / cols).floor();
-    let mut tiles = row().key("sugg-tiles").w_full().gap(gap).flex_wrap().transition(Transition::none());
-    for (i, preset) in WAVE_PRESETS.iter().enumerate().take(8) {
-        tiles = tiles.child(kit::rise(mood_tile(s, preset.id, tile, 64.0), 3 + i / 4));
-    }
-    let mut out = col()
-        .key("sugg")
-        .gap(32.0)
-        .mt(4.0)
-        .transition(Transition::none())
-        .child(col().gap(10.0).child(kit::rise(kit::heading("sugg-h", S::Browse.get(lang), None), 2)).child(tiles));
-    if let Load::Ready(shelves) = &s.home {
-        for (n, kind) in [ShelfKind::Chart, ShelfKind::NewReleases].iter().enumerate() {
-            if let Some((i, sh)) = shelves.iter().enumerate().find(|(_, sh)| sh.kind == *kind && !sh.items.is_empty()) {
-                out = out.child(kit::rise(shelf(s, "sr-", i, sh, w), 5 + n));
-            }
+fn suggestions(s: &State, w: f32) -> Option<El> {
+    let Load::Ready(shelves) = &s.home else { return None };
+    let mut out = col().key("sugg").gap(32.0).mt(4.0).transition(Transition::none());
+    let mut any = false;
+    for (n, kind) in [ShelfKind::Chart, ShelfKind::NewReleases].iter().enumerate() {
+        if let Some((i, sh)) = shelves.iter().enumerate().find(|(_, sh)| sh.kind == *kind && !sh.items.is_empty()) {
+            out = out.child(kit::rise(shelf(s, "sr-", i, sh, w), 5 + n));
+            any = true;
         }
     }
-    out
+    any.then_some(out)
 }
 
 /// The best match as a wide card, then the first tracks under it: both span the column, so a
@@ -461,7 +379,7 @@ fn top_card(s: &State, r: &SearchResult) -> Option<El> {
         .center()
         .mr(8.0)
         .cursor(Cursor::Pointer)
-        .press_scale(th::PRESS)
+        .glow_press_solid(BEST_PLAY * 0.5)
         .fill(th::solid())
         .on_press(move |s: &mut State| {
             if s.current().is_some_and(|c| c.id == id2) {

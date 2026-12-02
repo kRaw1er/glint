@@ -108,6 +108,9 @@ pub struct StageLook {
     /// Show animated waveform bars on the seek line instead of a plain progress line.
     #[serde(default)]
     pub waveform: bool,
+    /// Show the open player as a floating glass card (`true`) instead of the classic layout (`false`).
+    #[serde(default)]
+    pub card: bool,
     /// Legacy fields kept for migrating settings saved before `STAGE_V = 4`.
     #[serde(alias = "rays", default, skip_serializing)]
     flash: u8,
@@ -120,7 +123,7 @@ pub struct StageLook {
 
 impl Default for StageLook {
     fn default() -> Self {
-        StageLook { effects: 0, waveform: false, flash: 0, react: 0, v: STAGE_V }
+        StageLook { effects: 0, waveform: false, card: false, flash: 0, react: 0, v: STAGE_V }
     }
 }
 
@@ -134,7 +137,7 @@ impl StageLook {
         } else {
             u8::from(self.effects > 0)
         };
-        StageLook { effects, waveform: self.waveform, flash: 0, react: 0, v: STAGE_V }
+        StageLook { effects, waveform: self.waveform, card: self.card, flash: 0, react: 0, v: STAGE_V }
     }
 }
 

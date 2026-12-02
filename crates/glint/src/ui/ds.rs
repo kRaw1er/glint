@@ -69,7 +69,7 @@ pub fn kit(s: &State) -> Kit {
     c.knob_on = white;
 
     k.elevation = Elevation::default();
-    k.radius = Radius { xs: 2.0, sm: 3.0, md: 5.0, lg: 6.0, xl: 8.0 };
+    k.radius = Radius { xs: 4.0, sm: 6.0, md: 9.0, lg: 10.0, xl: 12.0 };
 
     // The interface face, as everywhere else.
     let face = |t: TextStyle| t.family(th::SANS);

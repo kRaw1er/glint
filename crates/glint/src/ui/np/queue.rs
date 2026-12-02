@@ -8,7 +8,7 @@ use super::notice;
 use crate::app::State;
 use crate::i18n::S;
 use crate::theme::{self as th, Pal};
-use crate::ui::kit::{self, Hover as _, ROW_H, TITLE_H, label};
+use crate::ui::kit::{self, GlowPress as _, Hover as _, ROW_H, TITLE_H, label};
 use crate::ui::shapes::Ill;
 
 /// Top breathing room inside the queue viewport (starts right below the title bar).
@@ -128,9 +128,8 @@ fn next_heading(s: &State, after: usize) -> El {
         .radius(8.0)
         .items_center()
         .cursor(Cursor::Pointer)
-        .hov(th::veil(0.08))
-        .press(th::veil(0.14))
-        .press_scale(0.97)
+        .hov(th::glass_hover())
+        .glow_press(8.0)
         .hov_group()
         .on_press(State::clear_up_next)
         .child(

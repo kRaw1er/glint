@@ -34,12 +34,8 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-swash = { version = "0.2", default-features = false, features = ["scale"] }
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl"] }
-procwatch = { git = "https://github.com/anomalyco/rune", rev = "570cac50795dda50cf7319a168b9611cb28bc131", features = ["alloc-sites"], optional = true }
-
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-wgpu = { version = "30", default-features = false, features = ["vulkan", "dx12"] }
+swash = { version = "0.2", default-features = false, features = ["scale", "render"] }
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "d869c611b3c967dfd21c855a746eee148d97db59", features = ["alloc-sites"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_Console", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

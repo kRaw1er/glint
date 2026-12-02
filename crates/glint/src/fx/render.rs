@@ -5,13 +5,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::compose::Frame;
 use rune::render::{EffectPhase, EffectSite, Instance};
+use rune::wgpu;
 use rune_fx::{FxFrame, FxOptions, FxRenderer};
 
 use super::gpu::{Binds, Gpu, Pipe};
 use super::slots::{APPEAR_S, BarMem, FrameCtx};
 use super::stage::find_cover_rect;
 use super::{
-    BARS, BARS_READY, BUTTERFLY, FLOW_EASE_S, FLOW_S, GLASS_READY, GPU_UP, Gfx, LAST_DRAW_CLOCK, MOOD_READY, MORPH, OFF_FPS, PIPES_SETTLED_GEN, READY, RIBBON_READY, STAGE_READY,
+    BARS, BARS_READY, BUTTERFLY, FLOW_EASE_S, FLOW_S, GLASS_READY, GPU_UP, Gfx, MOOD_READY, MORPH, OFF_FPS, PIPES_SETTLED_GEN, READY, RIBBON_READY, STAGE_READY,
     STAT_PYR_BYTES, STAT_PYR_COUNT, STAT_UBUFS, TICK_ARMED, TICK_STEP_US, WANTS_TICK, WAVE_READY, off_mask,
 };
 use crate::app::{Page, Session, State};
@@ -61,7 +62,6 @@ fn look_of(f: &Frame<'_, State>, limit: usize) -> u64 {
 
 impl Gfx {
     pub(super) fn draw(&mut self, f: &mut Frame<'_, State>) {
-        LAST_DRAW_CLOCK.store(f.rt.clock.to_bits(), Ordering::Relaxed);
         let (device, queue, size) = (f.device, f.queue, f.size);
         let pass_size = [size.0, size.1];
         let st = &f.rt.state;
@@ -85,6 +85,7 @@ impl Gfx {
             MOOD_READY.store(false, Ordering::Relaxed);
             RIBBON_READY.store(false, Ordering::Relaxed);
             self.was_building = false;
+            self.prev_frame_at = None;
             STAT_PYR_COUNT.store(0, Ordering::Relaxed);
             STAT_PYR_BYTES.store(0, Ordering::Relaxed);
             STAT_UBUFS.store(0, Ordering::Relaxed);
@@ -96,7 +97,15 @@ impl Gfx {
         }
         let reduced = st.settings.reduce_motion;
         let accent = theme::accent_srgb(st.settings.accent, self.smooth.accent);
-        let dt = f.dt.clamp(0.0, 0.1) as f32;
+        // Use real wall-clock elapsed time on live windows so shader speed stays identical
+        // across 30 Hz idle wakes and 60–144 Hz hover/UI animations (RUNE's `f.dt` clamps to
+        // `RESUME_STEP = 1/120` on idle wakes). Keep deterministic `f.dt` in headless scenes.
+        let dt = if st.headless {
+            f.dt.clamp(0.0, 0.1) as f32
+        } else {
+            let now = std::time::Instant::now();
+            self.prev_frame_at.replace(now).map_or(f.dt.clamp(0.0, 0.1) as f32, |prev| prev.elapsed().as_secs_f32().clamp(0.0, 0.1))
+        };
         self.smooth.update(dt, st);
         let t = if reduced { 7.3 } else { f.rt.t as f32 };
         let srgb = f.srgb_blend();
@@ -116,11 +125,15 @@ impl Gfx {
             let want = if st.player.playing { self.smooth.norm[3] } else { 0.0 };
             self.shape_music += (want - self.shape_music) * (1.0 - (-dt * 3.0).exp());
             self.shape_t += dt * flow * (1.0 + 0.5 * self.shape_music);
-            // Continuous non-repeating 4-second block clock (wave.wgsl), gently modulated by
-            // filtered live audio energy so the wave flows smoothly forever with zero loop seam.
-            let e_want = if st.player.playing { (0.60 * self.smooth.level + 0.40 * self.smooth.norm[3]).clamp(0.0, 1.0) } else { 0.0 };
-            self.wave_energy += (e_want - self.wave_energy) * (1.0 - (-dt * 1.4).exp());
-            self.wave_t += dt * (0.92 + 0.36 * self.wave_energy);
+            // Continuous non-repeating 4-second block clock (`wave_stage.wgsl`), paced solely by
+            // detected BPM (`smooth.tempo`) and live music activity, never by mouse hover or FPS.
+            let playing = st.player.playing;
+            let tempo_want = if playing { (self.smooth.tempo / 115.0).clamp(0.58, 1.75) } else { 0.85 };
+            self.wave_tempo += (tempo_want - self.wave_tempo) * (1.0 - (-dt * 1.1).exp());
+            let e_want = if playing { (0.48 * self.smooth.level + 0.32 * self.smooth.norm[3] + 0.20 * self.smooth.beat).clamp(0.0, 1.0) } else { 0.0 };
+            self.wave_energy += (e_want - self.wave_energy) * (1.0 - (-dt * 2.2).exp());
+            let wave_speed = if playing { (0.36 + 0.92 * self.wave_energy) * self.wave_tempo } else { 0.28 + 0.40 * self.wave_energy };
+            self.wave_t += dt * wave_speed;
             while self.wave_t >= 4.0 {
                 self.wave_t -= 4.0;
                 self.wave_block = self.wave_block.wrapping_add(1);
@@ -250,19 +263,24 @@ impl Gfx {
         }
         self.was_building = building;
 
-        let snap_limit = self.snaps.last().copied().unwrap_or(0) as usize;
-        let look = look_of(f, snap_limit);
-        let fast_dynamic = !reduced
-            && (summary.moving || self.smooth.level > 0.002 || self.song.loud > 0.002)
-            && self
-                .jobs
-                .iter()
-                .take_while(|(n, _)| (*n as usize) < snap_limit)
-                .any(|(_, job)| matches!(job.pipe, Pipe::Bars | Pipe::Wave | Pipe::Mood | Pipe::Ribbon | Pipe::Butterfly | Pipe::Stage));
-        let pyramid_key = if fast_dynamic {
-            look ^ ((f.rt.clock * 6.0) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        } else {
-            look
+        let pyramid_key = {
+            let snap_limit = self.snaps.last().copied().unwrap_or(0) as usize;
+            let look = look_of(f, snap_limit) ^ ((pass_size[0] as u64) << 32) ^ (pass_size[1] as u64);
+            let stage_live = st.settings.stage.effects > 0 || (st.settings.backdrop.on && st.settings.backdrop.effect == 2);
+            let fast_dynamic = !reduced
+                && (summary.moving || summary.ribbon_moving || (stage_live && (self.smooth.level > 0.002 || self.song.loud > 0.002)))
+                && self.jobs.iter().take_while(|(n, _)| (*n as usize) < snap_limit).any(|(_, job)| {
+                    matches!(job.pipe, Pipe::Bars | Pipe::Wave | Pipe::Mood | Pipe::Butterfly)
+                        || (summary.ribbon_moving && job.pipe == Pipe::Ribbon)
+                        || (stage_live && job.pipe == Pipe::Stage)
+                });
+            let key = if fast_dynamic {
+                look ^ ((f.rt.clock * 6.0) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            } else {
+                look
+            };
+            self.last_pyr_key = key;
+            key
         };
         self.flowing = summary.flows;
         for m in self.bars.iter_mut().skip(summary.bars_n) {
@@ -280,11 +298,19 @@ impl Gfx {
             }
         }
         let audio_live = !reduced && summary.audio_reactive && (self.smooth.level > 0.002 || self.smooth.beat > 0.01 || self.smooth.stirring());
-        let want_tick = summary.moving || summary.ribbon_moving || audio_live || art_fading;
+        let want_tick = summary.moving || summary.ribbon_moving || summary.morph_moving || audio_live || art_fading;
         let ribbon_only = summary.ribbon_moving && !summary.moving && !audio_live && !art_fading;
-        // Procedural shaders (including Home's fluid wave) step cleanly at 30 Hz (24 Hz for
-        // ribbon-only frames) to keep GPU utilization low without visible stutter.
-        TICK_STEP_US.store(if ribbon_only { 41_667 } else { 33_333 }, Ordering::Relaxed);
+        let morph_only = summary.morph_moving && !summary.moving && !summary.ribbon_moving && !audio_live && !art_fading;
+        // Procedural shaders step at 30 Hz (20 Hz for ribbon-only, 12 Hz when only a tiny playing-bar
+        // indicator is animating on an otherwise static screen) to keep idle GPU utilization near 0%.
+        let tick_us = if morph_only {
+            83_333
+        } else if ribbon_only {
+            50_000
+        } else {
+            33_333
+        };
+        TICK_STEP_US.store(tick_us, Ordering::Relaxed);
         let armed = TICK_ARMED.swap(false, Ordering::Relaxed);
         WANTS_TICK.store(want_tick, Ordering::Relaxed);
         let need_kick = want_tick && !armed;
@@ -338,13 +364,13 @@ impl Gfx {
             if let Ok(pos) = jobs.binary_search_by_key(&s.index, |(n, _)| *n) {
                 let job = &jobs[pos].1;
                 if s.in_layer {
-                    if job.pipe == Pipe::Veil || (job.pipe == Pipe::Glass && job.region.is_some()) {
+                    if job.pipe == Pipe::Veil {
                         return;
                     }
                     if let EffectPhase::Draw(pass) = phase
                         && gpu.ensure_layer_pipe(device, s.format, job.pipe)
                     {
-                        let u = gpu.upload_in_layer(device, queue, job.u, s.origin, s.size);
+                        let u = gpu.upload_in_layer(device, queue, job.u, s.origin, s.size, job.pipe == Pipe::Glass);
                         let b = Binds { bd: None, pyr: None, tag: job.tag };
                         gpu.draw(device, pass, s.format, job.pipe, u, b);
                     }

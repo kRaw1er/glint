@@ -13,7 +13,7 @@ use crate::app::{Load, State};
 use crate::i18n::{Lang, S};
 use crate::theme::{self as th, Pal};
 use crate::ui::icons;
-use crate::ui::kit::{self, label};
+use crate::ui::kit::{self, GlowPress as _, label};
 use crate::ui::shapes::Ill;
 
 /// Where the sung line rests, as a fraction of the window's height (slightly below upper third,
@@ -75,7 +75,8 @@ fn credit(s: &State) -> Option<El> {
             .gap(8.0)
             .min_h(40.0)
             .cursor(Cursor::Pointer)
-            .press_scale(th::PRESS)
+            .radius(8.0)
+            .glow_press(8.0)
             .on_press_tx(move |_s: &mut State, tx: &mut Tx| {
                 let _ = tx.open_url(&url);
             })

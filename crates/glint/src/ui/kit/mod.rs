@@ -6,7 +6,7 @@ mod marquee;
 mod media;
 mod rows;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use crate::fx::Slot as _;
 use rune::{Align, Color, El, ScrollSpec, TextStyle, Transition, Tx, col, el, row, text};
@@ -19,8 +19,8 @@ use crate::theme::{self as th, Pal};
 
 pub use controls::{
     BTN_H, FIELD_R, MENU_ROW, bar_play_btn, bone_fill, btn_primary, btn_select, btn_small, btn_small_disabled, btn_soft, btn_soft_icon, button_bone, button_group, button_width,
-    field_icon_btn, field_surface, ibtn, menu_row, more_link, np_play_btn, plus_badge, quiet_btn, quiet_off, quiet_toggle, search_clear, search_field, seg_button,
-    seg_icon, seg_sort, skip_btn, sort_button, sort_button_sm, swap_glyph, tab_body, tab_pill_w, tab_pill_with_w, tab_track, text_bone,
+    ctl_radius, field_icon_btn, field_surface, ibtn, menu_row, more_link, np_play_btn, np_play_btn_quiet, plus_badge, quiet_btn, quiet_off, quiet_toggle, search_clear,
+    search_field, seg_button, seg_icon, seg_sort, skip_btn, sort_button, sort_button_sm, swap_glyph, tab_body, tab_pill_w, tab_pill_with_w, tab_track, text_bone,
 };
 pub use marquee::{marquee, marquee_hover, marquee_on};
 pub use media::{
@@ -39,11 +39,22 @@ pub const BAR_GAP: f32 = 14.0;
 pub const DOCK_ZONE: f32 = BAR_H + BAR_GAP + 48.0;
 pub const PAGE_PAD: f32 = 32.0;
 pub const PAGE_MAX: f32 = 960.0;
-pub const BTN: f32 = 40.0;
 
 thread_local! {
     static BAR_ON: Cell<bool> = const { Cell::new(false) };
     static UNDER: Cell<bool> = const { Cell::new(false) };
+    static RIPPLE_NOW: Cell<f64> = const { Cell::new(0.0) };
+    static RIPPLES: RefCell<Vec<crate::app::ClickRipple>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn set_ripples(now: f64, ripples: &[crate::app::ClickRipple]) {
+    RIPPLE_NOW.with(|c| c.set(now));
+    RIPPLES.with_borrow_mut(|dst| {
+        dst.clear();
+        if !ripples.is_empty() {
+            dst.extend(ripples.iter().cloned());
+        }
+    });
 }
 
 pub fn set_bar_on(on: bool) {
@@ -95,6 +106,101 @@ impl Hover for El {
     fn gcol(self, c: Color) -> El {
         if under() { self } else { self.group_color(c) }
     }
+}
+
+/// Replaces button press scaling with a boundless soft blurred glow expanding from the click point,
+/// mounted directly inside the button so it tracks position, clip, opacity, and unmount cleanly.
+pub trait GlowPress {
+    fn glow_press(self, radius: f32) -> Self;
+    fn glow_press_solid(self, radius: f32) -> Self;
+}
+
+impl GlowPress for El {
+    fn glow_press(self, radius: f32) -> El {
+        attach_glow_press(self, radius, false)
+    }
+
+    fn glow_press_solid(self, radius: f32) -> El {
+        attach_glow_press(self, radius, true)
+    }
+}
+
+fn attach_glow_press(mut el: El, radius: f32, solid: bool) -> El {
+    let Some(key) = el.key_ref().map(str::to_owned) else {
+        return el;
+    };
+    let press_key = key.clone();
+    el = el.on_any_press(move |s: &mut State, btn, p, _| s.trigger_ripple(&press_key, btn, p, solid));
+    let now = RIPPLE_NOW.with(Cell::get);
+    let use_shader = fx::shaders_enabled() && fx::ready();
+    // Always mount a single keyed overlay host so starting/ending a ripple never inserts or
+    // removes a sibling before unkeyed children (which previously shifted child paths and made
+    // icons/text jump or ghost on click).
+    let mut host = rune::el()
+        .key("rpl-host")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .transition(Transition::none());
+    RIPPLES.with_borrow(|list| {
+        for r in list {
+            if r.key != key {
+                continue;
+            }
+            let age = (now - r.born).max(0.0) as f32;
+            if age >= 0.56 {
+                continue;
+            }
+            let node = if use_shader {
+                rune::el()
+                    .key(format!("rpl-{}", r.id))
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(radius)
+                    .transition(Transition::none())
+                    .fx(fx::RIPPLE)
+                    .fx_data([r.origin[0], r.origin[1], age, if r.solid { 1.0 } else { 0.0 }])
+            } else {
+                let prog = (age / 0.56).clamp(0.0, 1.0);
+                let spread = 1.0 - (-age * 7.2).exp();
+                let env = (age / 0.05).clamp(0.0, 1.0) * (-(age - 0.04).max(0.0) * 5.0).exp() * (1.0 - prog * prog);
+                let base_c = match (th::light(), r.solid) {
+                    (false, false) | (true, true) => th::rgb(0xffffff),
+                    (false, true) => th::rgb(0x0b0c12),
+                    (true, false) => th::rgb(0x181a20),
+                };
+                let peak = if (th::light() && !r.solid) || (!th::light() && r.solid) { 0.20 } else { 0.34 };
+                let rad = (radius.max(16.0) * 2.4) * (0.45 + 1.35 * spread);
+                rune::el()
+                    .key(format!("rpl-{}", r.id))
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .radius(radius)
+                    .radial_gradient(r.origin, rad, [(0.0, base_c.alpha(peak * env)), (0.55, base_c.alpha(peak * 0.42 * env)), (1.0, base_c.alpha(0.0))])
+                    .transition(Transition::none())
+            };
+            host.push_child(node);
+        }
+    });
+    el.push_child(host);
+    el
+}
+
+/// Obsidian liquid-glass tooltip look with a pointer droplet on the edge facing the hovered element.
+pub fn help_look(dark: bool) -> rune::HelpLook {
+    rune::HelpLook::system(dark)
+        .fill(if dark { th::rgba(0x0a0b10, 0.96) } else { th::rgba(0xfbfbfd, 0.98) })
+        .ink(if dark { th::rgb(0xf2f2f1) } else { th::rgb(0x1c1c1b) })
+        .ring(1.0, if dark { th::rgba(0xffffff, 0.18) } else { th::rgba(0x1c1c1b, 0.13) })
+        .radius(10.0)
+        .padding(10.0, 6.0)
+        .font(TextStyle::new(12.0, 520.0).family(th::SANS).lh(16.0))
+        .gap(6.0)
+        .arrow(5.5)
+        .fade(0.14, 0.10, 0.94)
+        .shadows([rune::Shadow::core_animation(0.0, 8.0, 10.0, th::rgba(0x000000, if dark { 0.52 } else { 0.16 }))])
 }
 
 pub fn label(s: impl Into<String>, style: TextStyle, color: Color) -> El {
@@ -178,20 +284,28 @@ pub fn glass_alpha(kind: Glass, radius: f32, alpha: f32) -> El {
         return pane.effect(fx::glass(kind)).fx_data([1.0 - alpha, 0.0, 0.0, 0.0]);
     }
     let (fill, edge, bw) = match kind {
-        Glass::Dock | Glass::Card => (th::pop().alpha(alpha), th::veil(0.11 * alpha), 1.0),
-        Glass::Chip => (th::pop().alpha((if th::light() { 0.82 } else { 0.72 }) * alpha), th::veil(0.12 * alpha), 1.0),
-        Glass::Menu => (th::pop().alpha(alpha), th::veil(0.0), 0.0),
+        Glass::Dock | Glass::Card => (th::pop().alpha(0.94 * alpha), th::glass_border().alpha(alpha), 1.0),
+        Glass::Chip => (th::pop().alpha((if th::light() { 0.86 } else { 0.78 }) * alpha), th::glass_border().alpha(alpha), 1.0),
+        Glass::Menu => (th::pop().alpha(0.95 * alpha), th::glass_border().alpha(alpha), 1.0),
     };
     let pane = pane.fill(fill);
     if bw > 0.0 { pane.border(bw, edge) } else { pane }
 }
 
 pub fn frost(radius: f32, skin: f32) -> [El; 2] {
-    let film = if fx::glass_enabled() { th::FROST } else { 1.0 };
-    [
-        glass_alpha(Glass::Menu, radius, skin),
-        el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::pop().alpha(film * skin)).border(1.0, th::veil(0.12 * skin)).transition(Transition::none()),
-    ]
+    if fx::glass_enabled() {
+        // `Glass::Menu` renders the full frost-black blur, smoked obsidian tint, and crisp
+        // specular liquid-glass rim in one shader pass; avoid stacking a muddy flat border over it.
+        [
+            glass_alpha(Glass::Menu, radius, skin),
+            el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::pop().alpha(0.06 * skin)).transition(Transition::none()),
+        ]
+    } else {
+        [
+            el().absolute(0.0, 0.0).w_full().h_full().radius(radius).fill(th::pop().alpha(0.95 * skin)).transition(Transition::none()),
+            el().absolute(0.0, 0.0).w_full().h_full().radius(radius).border(1.0, th::glass_border().alpha(skin)).transition(Transition::none()),
+        ]
+    }
 }
 
 pub fn veil_bottom(h: f32) -> El {
@@ -209,16 +323,18 @@ pub fn dialog(key: &str, w: f32, title: &str, body: Vec<El>, buttons: Vec<El>, d
 }
 
 pub fn dialog_head(key: &str, w: f32, title: &str, badge: Option<El>, body: Vec<El>, buttons: Vec<El>, dismiss: fn(&mut State)) -> El {
-    let width = 428.0_f32.min(w - 32.0);
+    let width = 440.0_f32.min(w - 32.0);
+    let light = th::light();
+    let title_style = TextStyle::new(20.0, 680.0).family(th::SANS).tracking(-0.3).lh(25.0);
     let head = match badge {
         Some(b) => row()
             .w_full()
             .gap(10.0)
             .items_center()
             .justify_between()
-            .child(label(title.to_owned(), th::H2, th::text()).shrink().min_w(0.0))
+            .child(label(title.to_owned(), title_style, th::text()).shrink().min_w(0.0))
             .child(b),
-        None => label(title.to_owned(), th::H2, th::text()).wrap(),
+        None => label(title.to_owned(), title_style, th::text()).wrap(),
     };
     let card_tr = if fx::cpu_mode() {
         Transition::none()
@@ -234,27 +350,35 @@ pub fn dialog_head(key: &str, w: f32, title: &str, badge: Option<El>, body: Vec<
         .role("dialog")
         .label(title.to_owned())
         .w(width)
-        .padding(20.0)
-        .gap(12.0)
-        .radius(16.0)
-        .fill(th::pop())
-        .border(1.0, th::veil(0.12))
+        .padding(24.0)
+        .gap(14.0)
+        .radius(24.0)
+        .shadow(22.0, 52.0, th::rgba(0x000000, if light { 0.16 } else { 0.56 }))
+        .children(frost(24.0, 1.0))
         .transition(card_tr)
         .modal(true, dismiss)
         .on_press(|_s: &mut State| {})
         .child(head.focusable(true).tab_index(-1).autofocus())
         .children(body)
-        .child(row().w_full().pt(6.0).gap(10.0).justify_end().children(buttons));
+        .child(row().w_full().pt(8.0).gap(10.0).justify_end().children(buttons));
     let scrim_tr = if fx::cpu_mode() { Transition::none() } else { Transition::opacity().springs(th::RISE) };
     el().key(key.to_owned())
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        .center()
-        .fill(th::rgba(0x000000, if th::light() { 0.24 } else { 0.52 }))
-        .transition(scrim_tr)
-        .on_press(dismiss)
-        .child(card)
+        .transition(Transition::none())
+        .child(snapshot().key(format!("{key}-snap")))
+        .child(
+            el().key(format!("{key}-scrim"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .center()
+                .fill(th::rgba(0x000000, if light { 0.22 } else { 0.54 }))
+                .transition(scrim_tr)
+                .on_press(dismiss)
+                .child(card),
+        )
 }
 
 pub fn page_title(title: &str, lead: &str) -> El {
@@ -278,7 +402,7 @@ pub fn list_heading(key: impl Into<String>, title: &str, more: Option<El>) -> El
 }
 
 pub fn scroll_page(key: impl Into<String>, body: El) -> El {
-    page_shell(key, body.transition(Transition::asymmetric(Transition::offset(0.0, 10.0), Transition::none()).springs(th::PAGE_IN)))
+    page_shell(key, body.transition(Transition::none()))
 }
 
 pub fn scroll_page_live(key: impl Into<String>, body: El) -> El {
@@ -287,22 +411,16 @@ pub fn scroll_page_live(key: impl Into<String>, body: El) -> El {
 
 fn page_shell(key: impl Into<String>, body: El) -> El {
     let key: String = key.into();
-    let wheel_key = key.clone();
     let watch_key = key.clone();
     crate::app::PAGE_KEY.with_borrow_mut(|k| k.clone_from(&key));
     col()
         .key(key)
         .pin(Some(RAIL_W), Some(0.0), Some(0.0), Some(0.0))
         .scroll(ScrollSpec { stick_bottom: false })
-        .on_wheel(move |s: &mut State, e: rune::WheelEvent, tx: &mut Tx| {
+        .on_wheel(move |s: &mut State, _e: rune::WheelEvent, _tx: &mut Tx| {
+            // RUNE scrolls this container itself. A wheel takes priority over a pending restore.
             s.scroll_restore = None;
-            if e.precise || e.mods.ctrl || e.mods.cmd || e.dy == 0.0 || e.dx.abs() > e.dy.abs() {
-                s.glide.active = false;
-                return false;
-            }
-            let (now, reduce) = (s.now, s.settings.reduce_motion);
-            s.glide.wheel_to(&wheel_key, e.dy, now, reduce, tx);
-            true
+            false
         })
         .on_scroll_offset(move |p: rune::ScrollPos| crate::app::report_scroll(&watch_key, p))
         .transition(Transition::none())
@@ -379,8 +497,8 @@ pub fn wheel_to_page(e: El) -> El {
     })
 }
 
-pub fn rise(e: El, i: usize) -> El {
-    e.transition(Transition::asymmetric(Transition::offset(0.0, 10.0), Transition::none()).springs(th::PAGE_IN)).enter_delay(0.04 * i.min(6) as f32)
+pub fn rise(e: El, _i: usize) -> El {
+    e
 }
 
 /// Scale/offset enter transition without opacity fade so modals and pills avoid offscreen layers.

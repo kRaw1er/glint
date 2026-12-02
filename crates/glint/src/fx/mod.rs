@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use rune::compose::{Compositor, Frame};
+use rune::wgpu;
 use rune_fx::{FxLayer, FxRenderer, FxSlot};
 
 use crate::app::State;
@@ -41,6 +42,8 @@ pub const SHAPE: u32 = 28;
 pub const STAGE: u32 = 29;
 /// One of the butterflies on Home (`fs_butterfly`).
 pub const BUTTERFLY: u32 = 30;
+/// Soft blurred click-glow ripple (`fs_ripple`).
+pub const RIPPLE: u32 = 31;
 // rune-fx layers.
 pub const SPARKLES: u32 = 6;
 
@@ -135,7 +138,8 @@ pub(super) static TICK_ARMED: AtomicBool = AtomicBool::new(false);
 pub(super) static TICK_STEP_US: AtomicU32 = AtomicU32::new(33_333);
 pub(super) static EFFECTS_OFF: AtomicBool = AtomicBool::new(false);
 pub(super) static CPU_MODE: AtomicBool = AtomicBool::new(false);
-pub(super) static LAST_DRAW_CLOCK: AtomicU64 = AtomicU64::new(0);
+/// Last frame RUNE reported as actually shown on the display, from `on_frame_presented`.
+static LAST_PRESENT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 pub(super) static STAT_PYR_COUNT: AtomicU32 = AtomicU32::new(0);
 pub(super) static STAT_PYR_BYTES: AtomicU64 = AtomicU64::new(0);
 pub(super) static STAT_UBUFS: AtomicU32 = AtomicU32::new(0);
@@ -162,8 +166,20 @@ pub fn disarm_tick() {
     TICK_ARMED.store(false, Ordering::Relaxed);
 }
 
-pub fn last_draw_clock() -> f64 {
-    f64::from_bits(LAST_DRAW_CLOCK.load(Ordering::Relaxed))
+/// Records a frame that reached the display.
+pub fn note_present(at: std::time::Instant) {
+    if let Ok(mut last) = LAST_PRESENT.lock() {
+        *last = Some(at);
+    }
+}
+
+/// Whether the last presented frame is older than `secs`. No reported frame yet means no kick.
+pub fn present_stale(secs: f64) -> bool {
+    LAST_PRESENT
+        .lock()
+        .ok()
+        .and_then(|last| *last)
+        .is_some_and(|at| at.elapsed().as_secs_f64() > secs)
 }
 
 pub fn set_cpu_mode(on: bool) {
@@ -190,18 +206,10 @@ pub fn glass_ready() -> bool {
     shaders_enabled() && GLASS_READY.load(Ordering::Relaxed)
 }
 
-thread_local! {
-    static RESIZING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-pub fn set_resizing(active: bool) {
-    RESIZING.set(active);
-}
-
-/// While the window edge moves or shaders are turned off, draw plain tinted panes without
-/// allocating or copying a full-window backdrop.
+/// True whenever the GPU glass pipeline is ready. Keeps live backdrop blur active during window
+/// moves and resizes so glass surfaces never drop blur or flash flat white borders.
 pub fn glass_enabled() -> bool {
-    glass_ready() && !RESIZING.get()
+    glass_ready()
 }
 
 pub fn wave_ready() -> bool {
@@ -297,14 +305,21 @@ pub struct Gfx {
     morph_bars: [f32; 3],
     shape_t: f32,
     shape_music: f32,
-    /// Continuous 4-second block-indexed fluid clock, session seed, smooth audio energy, and
+    /// Continuous 4-second block-indexed fluid clock, session seed, smooth audio energy/tempo, and
     /// crossfaded RGB tint for Home's procedural My Wave backdrop.
     wave_t: f32,
     wave_block: u32,
     wave_seed: u32,
     wave_energy: f32,
+    wave_tempo: f32,
     wave_rgb: [f32; 3],
     wave_rgb_init: bool,
+    /// Wall-clock timestamp of the previous compositor frame so shader motion stays framerate-
+    /// independent across 30 Hz idle wakes and 60–144 Hz UI animations.
+    prev_frame_at: Option<std::time::Instant>,
+    /// Cached backdrop pyramid hash reused while Now Playing glides so blur pyramids do not
+    /// rebuild on every transition frame.
+    last_pyr_key: u64,
     shapes: HashMap<u32, [f32; 4]>,
     shapes_gone: f32,
     song: Song,
@@ -362,8 +377,11 @@ impl Gfx {
             wave_block: 0,
             wave_seed,
             wave_energy: 0.0,
+            wave_tempo: 1.0,
             wave_rgb: [0.55, 0.38, 0.92],
             wave_rgb_init: false,
+            prev_frame_at: None,
+            last_pyr_key: 0,
             shapes: HashMap::new(),
             shapes_gone: 1.0,
             song: Song::new(),
