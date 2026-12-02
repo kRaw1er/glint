@@ -6,6 +6,8 @@
 # Only runs on main (via workflow_dispatch) save the cache; tag runs restore it without
 # uploading a cache that future tags cannot reuse.
 name: Release
+# A manual run would otherwise be listed as "Release", next to nothing that says which version it built.
+run-name: Glint ${{ github.ref_name }}
 
 on:
   push:
