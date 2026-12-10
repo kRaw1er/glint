@@ -5,6 +5,10 @@
 //! the character the key types, and on a Russian layout by the key's place on a US keyboard, so
 //! "l" is the same key on both. Escape always goes back or closes the panel on top, and cannot be
 //! changed.
+//!
+//! On macOS some actions can also have a global shortcut, which works while another app is in
+//! front (`Settings::global_keys`). They have none until the user picks one, and each needs ⌘, ⌃
+//! or ⌥ (or is an F key), so a global shortcut never takes plain typing away from other apps.
 
 use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Keybind, Mods, Shortcut, Tx};
 
@@ -108,6 +112,9 @@ impl Act {
         }
     }
 
+    /// The actions that can have a global shortcut, in the order Settings lists them.
+    pub const GLOBAL: [Act; 9] = [Act::PlayPause, Act::Prev, Act::Next, Act::SeekBack, Act::SeekForward, Act::VolumeUp, Act::VolumeDown, Act::Mute, Act::Like];
+
     pub fn default_bind(self) -> Keybind {
         self.default_spec().parse().unwrap_or_default()
     }
@@ -116,6 +123,37 @@ impl Act {
     pub fn bind(self, settings: &Settings) -> Keybind {
         settings.keys.get(self.id()).and_then(|spec| spec.parse().ok()).unwrap_or_else(|| self.default_bind())
     }
+}
+
+/// What Settings is waiting for a new key for: an action's shortcut in the window, or its global
+/// one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rebind {
+    pub act: Act,
+    pub global: bool,
+}
+
+/// The global shortcut of `act`; none until the user picks one.
+pub fn global_bind(settings: &Settings, act: Act) -> Keybind {
+    settings.global_keys.get(act.id()).and_then(|spec| spec.parse().ok()).unwrap_or_default()
+}
+
+/// Every global shortcut to register. Empty off macOS, where there are none.
+pub fn global_chords(settings: &Settings) -> Vec<(Act, Chord)> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    Act::GLOBAL.into_iter().flat_map(|a| global_bind(settings, a).chords().iter().map(move |c| (a, *c)).collect::<Vec<_>>()).collect()
+}
+
+/// Whether `chord` may be global: an F key, or a key held with ⌘, ⌃ or ⌥.
+fn may_be_global(c: &Chord) -> bool {
+    matches!(c.key(), ChordKey::Function(_)) || c.has(ChordMod::Primary) || c.has(ChordMod::Ctrl) || c.has(ChordMod::Alt) || c.has(ChordMod::Super)
+}
+
+/// Drops global shortcuts a hand-edited file cannot mean.
+pub fn sanitize_global(keys: &mut std::collections::BTreeMap<String, String>) {
+    keys.retain(|id, spec| Act::from_id(id).is_some_and(|a| Act::GLOBAL.contains(&a)) && spec.parse::<Keybind>().is_ok_and(|b| b.chords().iter().all(may_be_global)));
 }
 
 /// Drops what a hand-edited file cannot mean: an action that is not there, a chord that does not
@@ -137,24 +175,49 @@ fn works_while_typing(c: &Chord) -> bool {
 
 /// The keycaps of each chord an action has, one label per key: [["Ctrl", "K"], ["Ctrl", "F"]].
 /// Empty when it has none.
-pub fn keycaps(settings: &Settings, act: Act) -> Vec<Vec<String>> {
-    act.bind(settings).chords().iter().map(|c| c.keycaps_on(KeyPlatform::current())).collect()
+pub fn keycaps(settings: &Settings, act: Act, global: bool) -> Vec<Vec<String>> {
+    let bind = if global { global_bind(settings, act) } else { act.bind(settings) };
+    bind.chords().iter().map(|c| c.keycaps_on(KeyPlatform::current())).collect()
 }
 
 /// Whether anything is bound other than by default.
 pub fn changed(settings: &Settings) -> bool {
-    !settings.keys.is_empty()
+    !settings.keys.is_empty() || !settings.global_keys.is_empty()
 }
 
 impl State {
     /// A key press while Settings waits for the new key of `act`. Everything is taken here, so
     /// nothing else answers to the key meant for the choice.
-    pub fn record_key(&mut self, act: Act, ev: &KeyEvent, tx: &Tx) -> bool {
+    pub fn record_key(&mut self, rebind: Rebind, ev: &KeyEvent, tx: &Tx) -> bool {
+        let act = rebind.act;
         match ev.key {
             Key::Escape => self.rebind = None,
             Key::Backspace | Key::Delete => {
-                self.set_binding(act, None);
+                if rebind.global {
+                    self.set_global_binding(act, None);
+                } else {
+                    self.set_binding(act, None);
+                }
                 self.rebind = None;
+            }
+            _ if rebind.global => {
+                let Some(chord) = chord_of(ev, tx) else { return true };
+                if !may_be_global(&chord) {
+                    let text = self.tr(S::GlobalKeyNeedsMod);
+                    self.toast(text);
+                    return true;
+                }
+                let taken = Act::GLOBAL.into_iter().filter(|a| *a != act).find(|a| global_bind(&self.settings, *a).chords().iter().any(|c| c.same_keys(&chord, KeyPlatform::current())));
+                match taken {
+                    Some(other) => {
+                        let text = format!("{} {}", S::KeyTaken.get(self.lang), other.name().get(self.lang));
+                        self.toast(text);
+                    }
+                    None => {
+                        self.set_global_binding(act, Some(chord));
+                        self.rebind = None;
+                    }
+                }
             }
             _ => {
                 let Some(chord) = chord_of(ev, tx) else { return true };
@@ -186,8 +249,18 @@ impl State {
         self.mark_settings_dirty();
     }
 
+    /// Gives `act` one global shortcut, or none.
+    pub fn set_global_binding(&mut self, act: Act, chord: Option<Chord>) {
+        match chord {
+            Some(c) => self.settings.global_keys.insert(act.id().to_owned(), c.to_string()),
+            None => self.settings.global_keys.remove(act.id()),
+        };
+        self.mark_settings_dirty();
+    }
+
     pub fn reset_keys(&mut self) {
         self.settings.keys.clear();
+        self.settings.global_keys.clear();
         self.rebind = None;
         self.mark_settings_dirty();
     }
@@ -199,6 +272,11 @@ impl State {
         if typing && !works_while_typing(&chord) {
             return false;
         }
+        self.run_act(act)
+    }
+
+    /// Does what `act` stands for. False when it needs a track and none is loaded.
+    pub fn run_act(&mut self, act: Act) -> bool {
         let has_track = self.current().is_some();
         match act {
             Act::Search => {

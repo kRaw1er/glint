@@ -5,7 +5,7 @@ use rune::{Color, Cursor, El, Tx, col, el, row};
 use super::{GROUP_R, ROW_PAD, figure, found_mark, group, item, item_enabled, item_key, segmented, surface_border, surface_card, toggle, toggle_enabled};
 use crate::app::{Session, State};
 use crate::i18n::{Lang, S};
-use crate::keys::{self, Act};
+use crate::keys::{self, Act, Rebind};
 use crate::store::ThemeMode;
 use crate::theme::{self as th, ACCENTS, veil};
 use crate::ui::{
@@ -216,15 +216,16 @@ fn key_cap(text: &str) -> El {
     row().h(22.0).min_w(22.0).px(6.5).radius(5.5).center().fill(veil(0.065)).border(1.0, veil(0.09)).child(label(text.to_owned(), th::LABEL, th::text2()))
 }
 
-fn shortcut_row(s: &State, act: Act) -> El {
+fn shortcut_row(s: &State, act: Act, global: bool) -> El {
     let lang = s.lang;
-    let waiting = s.rebind == Some(act);
+    let me = Rebind { act, global };
+    let waiting = s.rebind == Some(me);
     let name = act.name().get(lang);
     let mut caps = row().gap(6.0).items_center();
     if waiting {
         caps = caps.child(label(S::KeyPress.get(lang).to_owned(), th::SMALL, th::text()));
     } else {
-        let all = keys::keycaps(&s.settings, act);
+        let all = keys::keycaps(&s.settings, act, global);
         if all.is_empty() {
             caps = caps.child(label(S::KeyNone.get(lang).to_owned(), th::SMALL, th::text3()));
         }
@@ -236,7 +237,7 @@ fn shortcut_row(s: &State, act: Act) -> El {
         }
     }
     let button = row()
-        .key(format!("key-{}", act.id()))
+        .key(format!("{}-{}", if global { "gkey" } else { "key" }, act.id()))
         .role("button")
         .label(name)
         .h(30.0)
@@ -250,10 +251,10 @@ fn shortcut_row(s: &State, act: Act) -> El {
         .press(veil(0.095))
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             tx.blur();
-            s.rebind = if s.rebind == Some(act) { None } else { Some(act) };
+            s.rebind = if s.rebind == Some(me) { None } else { Some(me) };
         })
         .child(caps);
-    let key = item_key(name);
+    let key = if global { format!("{}-global", item_key(name)) } else { item_key(name) };
     row()
         .key(key.clone())
         .w_full()
@@ -268,7 +269,7 @@ fn shortcut_row(s: &State, act: Act) -> El {
 
 pub(super) fn shortcuts(s: &State) -> Vec<El> {
     let lang = s.lang;
-    let mut rows: Vec<El> = Act::ALL.into_iter().map(|act| shortcut_row(s, act)).collect();
+    let mut rows: Vec<El> = Act::ALL.into_iter().map(|act| shortcut_row(s, act, false)).collect();
     let back = item_key(S::ScBack.get(lang));
     rows.push(
         row()
@@ -282,5 +283,10 @@ pub(super) fn shortcuts(s: &State) -> Vec<El> {
             .child(label(S::ScBack.get(lang).to_owned(), th::BODY, th::text()).grow(1.0).min_w(0.0))
             .child(key_cap("Esc")),
     );
-    vec![group("set-keys", None, rows, Some(S::KeyHint.get(lang)))]
+    let mut groups = vec![group("set-keys", None, rows, Some(S::KeyHint.get(lang)))];
+    if cfg!(target_os = "macos") {
+        let global: Vec<El> = Act::GLOBAL.into_iter().map(|act| shortcut_row(s, act, true)).collect();
+        groups.push(group("set-global-keys", Some(S::SetGlobalKeys.get(lang)), global, Some(S::GlobalKeyHint.get(lang))));
+    }
+    groups
 }

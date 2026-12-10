@@ -737,7 +737,7 @@ fn settings_keys(s: &mut State) {
 /// ...and Mute waiting for its new key.
 fn settings_keys_rebind(s: &mut State) {
     settings_keys(s);
-    s.rebind = Some(crate::keys::Act::Mute);
+    s.rebind = Some(crate::keys::Rebind { act: crate::keys::Act::Mute, global: false });
 }
 
 /// What is saved on the disk, with the one button that deletes it.

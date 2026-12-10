@@ -541,6 +541,10 @@ strings! {
     KeyPress => "Press a key", "Нажмите клавишу";
     KeyHint => "Click a shortcut and press a new key. Backspace removes it.", "Нажмите на сочетание и выберите новую клавишу. Backspace убирает назначение.";
     KeyTaken => "That key is already used for", "Эта клавиша уже назначена на:";
+    SetGlobalKeys => "Global shortcuts", "Глобальные сочетания";
+    GlobalKeyHint => "These work while another app is in front. Each needs ⌘, ⌃ or ⌥, or an F key. The media keys ⏯ ⏮ ⏭ work without setting anything.", "Работают, даже когда впереди другое приложение. Нужен ⌘, ⌃ или ⌥, либо клавиша F. Медиаклавиши ⏯ ⏮ ⏭ работают без настройки.";
+    GlobalKeyNeedsMod => "Add ⌘, ⌃ or ⌥ to a global shortcut, or use an F key.", "Добавьте к глобальному сочетанию ⌘, ⌃ или ⌥ или выберите клавишу F.";
+    GlobalKeyBusy => "Another app already uses the global shortcut for", "Другое приложение уже заняло глобальное сочетание для:";
     ScLike => "Like", "Нравится";
     ScMute => "Mute", "Без звука";
     ScNowPlaying => "Now playing screen", "Экран плеера";

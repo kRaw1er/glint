@@ -561,8 +561,8 @@ fn on_focus(s: &mut State, focused: bool, _tx: &mut Tx) {
 /// Shortcuts: keys no text field wants (`keys.rs` has what each one does).
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Settings is waiting for the new key of an action.
-    if let Some(act) = s.rebind {
-        return s.record_key(act, ev, tx);
+    if let Some(rebind) = s.rebind {
+        return s.record_key(rebind, ev, tx);
     }
     let typing = tx.text_focused();
     if matches!(ev.key, Key::Escape) {

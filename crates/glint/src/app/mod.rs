@@ -173,7 +173,7 @@ pub struct State {
     pub settings_find: TextEdit,
     /// The row a search result opened (its key), lit until the time given.
     pub settings_found: Option<(String, f64)>,
-    pub rebind: Option<crate::keys::Act>,
+    pub rebind: Option<crate::keys::Rebind>,
     pub title_hover: Option<(&'static str, f64)>,
     pub marquee_hot: Option<String>,
     pub vol_open: bool,

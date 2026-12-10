@@ -270,6 +270,8 @@ pub struct Settings {
     /// The keys the user changed: an action's id (`keys::Act::id`) and its chord, "none" for no
     /// key. An action that is not here has its default.
     pub keys: std::collections::BTreeMap<String, String>,
+    /// Global shortcuts (macOS): an action's id and its chord. An action that is not here has none.
+    pub global_keys: std::collections::BTreeMap<String, String>,
     /// Floating mini-player layout (`Compact`, `Standard`, `Cover`).
     pub mini_style: MiniStyle,
     /// Keep the floating mini-player window above other windows.
@@ -330,6 +332,7 @@ impl Default for Settings {
             lyric_look: LyricLook::default(),
             pinned: Vec::new(),
             keys: std::collections::BTreeMap::new(),
+            global_keys: std::collections::BTreeMap::new(),
             mini_style: MiniStyle::Standard,
             mini_always_on_top: true,
             mini_opacity: 0.95,
@@ -364,6 +367,7 @@ impl Settings {
         self.pinned.retain(|p| !p.kind.is_empty() && !p.id.is_empty() && !p.title.trim().is_empty());
         self.pinned.truncate(24);
         crate::keys::sanitize(&mut self.keys);
+        crate::keys::sanitize_global(&mut self.global_keys);
         self.wave_look = WaveLook { form: if self.wave_look.form < WAVE_FORMS { self.wave_look.form } else { 0 }, print: self.wave_look.print.min(WAVE_PRINTS - 1) };
         self.wave_tunes.retain(|id, t| {
             *t = t.sanitized();

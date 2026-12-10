@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use super::{Command, Desktop, Playback};
 use crate::app::State;
+use crate::i18n::S;
 
 /// Seconds after launch the tray and the media session are started.
 pub const DESKTOP_AFTER_S: f64 = 0.4;
@@ -72,7 +73,13 @@ impl State {
             mini_open: self.mini_open,
         };
         let Some(desktop) = self.desktop.as_mut() else { return };
-        if desktop.sync(&view, self.lang, Instant::now()) {
+        let busy = desktop.set_global_keys(crate::keys::global_chords(&self.settings));
+        let new_cover = desktop.sync(&view, self.lang, Instant::now());
+        if let Some(act) = busy.first() {
+            let text = format!("{} {}", S::GlobalKeyBusy.get(self.lang), act.name().get(self.lang));
+            self.toast(text);
+        }
+        if new_cover {
             self.send_card_cover();
         }
     }
@@ -129,7 +136,7 @@ impl State {
                 tokio::task::spawn_blocking(move || super::cover_png(img.width, img.height, img.rgba, crate::art::COVER_PX)).await.ok().flatten()
             },
             move |s, _, png| {
-                if let (Some(png), Some(desktop)) = (png, s.desktop.as_ref()) {
+                if let (Some(png), Some(desktop)) = (png, s.desktop.as_mut()) {
                     desktop.set_cover(&id, png);
                 }
             },
@@ -160,6 +167,9 @@ impl State {
             Command::Seek(ms) if loaded => {
                 let end = self.player.dur_ms.saturating_sub(1);
                 self.seek_ms(ms.min(end));
+            }
+            Command::Key(act) => {
+                self.run_act(act);
             }
             _ => {}
         }
